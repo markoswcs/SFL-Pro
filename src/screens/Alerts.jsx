@@ -16,6 +16,7 @@ const KNOWN = {
   sales: [],
   sellSignal: [],
   buySignal: [],
+  dayReport: [],
   calendar: [],
 };
 
@@ -25,7 +26,7 @@ const GROUPS = [
   ['resources', ['trees', 'stones', 'iron', 'gold', 'crimstones', 'sunstones', 'oilReserves', 'salt']],
   ['animals', ['animals', 'animalLove', 'beehives']],
   ['production', ['composters', 'cooking', 'cropMachine', 'agingShed', 'craftingBox']],
-  ['events', ['daily', 'floatingIsland', 'sales', 'offers', 'sellSignal', 'buySignal', 'calendar']],
+  ['events', ['daily', 'floatingIsland', 'sales', 'offers', 'sellSignal', 'buySignal', 'calendar', 'dayReport']],
 ];
 
 function CategoryRow({ cat, prefs, names, lang, onToggleCat, onToggleItem }) {

@@ -5,7 +5,8 @@ import { useMemo, useState } from 'react';
 import { PROFIT_OPTIONS, TOP, buySignal, calendarEvents, fullMoonPlan, NFT_TAX, nftBuySignal, openListing, openOffer, sellSignal, stockPlan, TRADE_LIMITS, weekStats } from '../../supabase/functions/_shared/strategy.js';
 import { flower, num } from '../lib/format.js';
 import { useResource } from '../lib/hooks.js';
-import { enablePush, farmSales } from '../lib/push.js';
+import { enablePush, farmDaily, farmSales } from '../lib/push.js';
+import { buildDaySummary, coinsPerFlower, dayKey, dayLabel, dayReportText } from '../../supabase/functions/_shared/daily.js';
 import { nftStats, resourceTax } from '../lib/market.js';
 import { ownedNfts } from '../lib/nfts.js';
 import { getSettings, setSettings } from '../lib/store.js';
@@ -75,6 +76,7 @@ function AlertSwitches({ settings, farm, goal }) {
     ['sellSignal', 'Flower', t('pr.sellOn'), t('pr.sellOnSub', { goal: num(goal * 100, 1) })],
     ['buySignal', 'Flower', t('pr.buyOn'), t('pr.buyOnSub', { goal: num(goal * 100, 1) })],
     ['calendar', 'Duskberry', t('pr.calOn'), t('pr.calOnSub')],
+    ['dayReport', 'Flower', t('pr.dayOn'), t('pr.dayOnSub')],
   ];
   return (
     <div className="section">
@@ -402,6 +404,67 @@ function Calendar({ farm, moon }) {
   );
 }
 
+/** Um dia do resumo: as mesmas linhas da notificação (vendas, itens, gastos, moedas e resultado). */
+function DayCard({ report, title, open = true, onToggle, note }) {
+  const lang = getSettings().lang === 'en' ? 'en' : 'pt';
+  const { body } = dayReportText(report, lang);
+  const lines = body.split('\n');
+  const result = lines.pop();
+  return (
+    <div className="card day-card">
+      <button className="day-head row" onClick={onToggle} aria-expanded={open} disabled={!onToggle}>
+        <b className="grow">{title}</b>
+        <strong className={tone(report.profit)}>{signedF(report.profit)} <i>FLOWER</i></strong>
+        {onToggle && <Icon name="chevron" className={`chev ${open ? 'open' : ''}`} />}
+      </button>
+      {open && (
+        <div className="day-lines">
+          {lines.map((l, i) => <div key={i}>{l}</div>)}
+          <div className={`day-result ${tone(report.profit)}`}>{result}</div>
+          {note && <p className="hint" style={{ marginTop: 6 }}>{note}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Resumo do dia de farm (o dia vira às 00:00 UTC): hoje até agora, calculado no aparelho, e os
+ * dias fechados pelo servidor, que também chegam como notificação quando o dia novo começa.
+ */
+function DaySummary({ farm, settings, sales, txs, exchange }) {
+  const t = useT();
+  const lang = getSettings().lang === 'en' ? 'en' : 'pt';
+  const [openDay, setOpenDay] = useState(null);
+  const { data: days } = useResource(`daily:${settings.farmId}`, () => farmDaily(settings.farmId), { ttl: 120_000, enabled: !!settings.farmId });
+  const rate = coinsPerFlower(exchange);
+  const today = dayKey(Date.now());
+  const snap = (days ?? []).find(d => d.day === today);
+  const live = useMemo(() => buildDaySummary({
+    day: today, sales,
+    purchases: txs.map(x => ({ item: x.item, qty: x.qty, sfl: x.sfl, at: x.at })),
+    coinsStart: snap ? Number(snap.coins) : null, coinsEnd: Number(farm?.coins ?? 0), coinRate: rate,
+  }), [today, sales, txs, snap, farm, rate]);
+  const past = (days ?? []).filter(d => d.report).map(d => d.report);
+  return (
+    <div className="section">
+      <div className="section-head">
+        <h2>{t('pr.day')}</h2>
+        <span className="count">{t('pr.dayResets')}</span>
+      </div>
+      <DayCard report={live} title={t('pr.dayToday', { d: dayLabel(today, lang) })} note={snap ? null : t('pr.dayNoSnap')} />
+      {past.length > 0 && (
+        <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+          {past.slice(0, 7).map(r => (
+            <DayCard key={r.day} report={r} title={dayLabel(r.day, lang)} open={openDay === r.day} onToggle={() => setOpenDay(o => (o === r.day ? null : r.day))} />
+          ))}
+        </div>
+      )}
+      <p className="hint" style={{ marginTop: 8 }}>{t('pr.dayNote', { n: num(rate, 0) })}</p>
+    </div>
+  );
+}
+
 export default function Profit({ data, settings }) {
   const t = useT();
   const { farm, land, prices, exchange } = data;
@@ -439,6 +502,7 @@ export default function Profit({ data, settings }) {
   return (
     <>
       <AlertSwitches settings={settings} farm={farm} goal={goal} />
+      <DaySummary farm={farm} settings={settings} sales={sales} txs={txs} exchange={exchange} />
       <SellList farm={farm} plan={plan} positions={positions} nftRows={nftRows} sales={sales} goal={goal} />
       <Result farm={farm} settings={settings} sales={sales} positions={positions} txs={txs} />
       <WatchList farm={farm} settings={settings} prices={prices} stats={stats} nfts={nfts} history={history} txs={txs} taxRate={taxRate} goal={goal} />

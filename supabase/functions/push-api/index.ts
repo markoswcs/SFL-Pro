@@ -168,6 +168,16 @@ Deno.serve(async req => {
         return json({ ok: true, sales: data ?? [] });
       }
 
+      case 'daily': {
+        // Fotos diárias (moedas e FLOWER no começo de cada dia) e os resumos fechados dos dias.
+        const farmId = Number(String(body.farmId ?? '').replace(/\D/g, ''));
+        if (!farmId) return json({ error: 'Informe o Farm ID.' }, 400);
+        const { data, error } = await db.from('sflpro_daily').select('day, coins, balance, at, report')
+          .eq('farm_id', farmId).order('day', { ascending: false }).limit(31);
+        if (error) return json({ ok: true, days: [], missing: true }); // migração 20261201000000 ainda não aplicada
+        return json({ ok: true, days: data ?? [] });
+      }
+
       default:
         return json({ error: 'Ação desconhecida' }, 400);
     }

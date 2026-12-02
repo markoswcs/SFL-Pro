@@ -70,6 +70,8 @@ export const nftHistory = key => callServer({ action: 'nftHistory', key });
 export const farmPurchases = farmId => callServer({ action: 'purchases', farmId }).then(d => d.purchases ?? []);
 // Vendas do mercado guardadas pelo servidor.
 export const farmSales = farmId => callServer({ action: 'sales', farmId }).then(d => d.sales ?? []);
+// Fotos diárias e resumos do dia (lucro e prejuízo).
+export const farmDaily = farmId => callServer({ action: 'daily', farmId }).then(d => d.days ?? []);
 
 export async function sendTest(endpoint) {
   return callServer({ action: 'test', endpoint });

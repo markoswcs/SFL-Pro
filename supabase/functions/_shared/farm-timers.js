@@ -6,6 +6,7 @@
 import { computeReadyAt, cropFertiliserWindows, farmWindows, fruitFertiliserWindows, greenhouseFertiliserWindows } from './boost-windows.js';
 import { cropYield, fruitYield, yieldContext } from './yields.js';
 import { strategyText } from './strategy.js';
+import { dayReportText } from './daily.js';
 
 const H = 3600_000;
 const MIN = 60_000;
@@ -73,13 +74,14 @@ export const CATEGORIES = [
   { id: 'sellSignal', label: 'Hora de vender (preço acima da média)', en: 'Time to sell (price above average)', image: 'Flower' },
   { id: 'buySignal', label: 'Hora de comprar (itens que você segue)', en: 'Time to buy (items you follow)', image: 'Flower' },
   { id: 'calendar', label: 'Lua Cheia e Entrega Dupla', en: 'Full Moon and Double Delivery', image: 'Duskberry' },
+  { id: 'dayReport', label: 'Resumo do dia (lucro e prejuízo)', en: 'Day summary (profit and loss)', image: 'Flower' },
 ];
 
 export const CATEGORY_BY_ID = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 
 // Avisos da aba Lucro: só chegam se a pessoa ligar de propósito (prefs.optIn), nunca por padrão
 // nem pelo "ligar tudo" dos Alertas.
-export const OPT_IN = new Set(['sellSignal', 'buySignal', 'calendar']);
+export const OPT_IN = new Set(['sellSignal', 'buySignal', 'calendar', 'dayReport']);
 
 // No mapa = tem coordenadas. O jogo apaga x/y ao remover, mas um item recolocado mantém o removedAt antigo.
 const placed = node => !!node && (node.x !== undefined || (node.removedAt === undefined && node.createdAt !== undefined));
@@ -269,7 +271,7 @@ export function extractTimers(farm, now = Date.now()) {
 }
 
 /** Não somam com outros: cada janela da ilha tem a própria hora de fechar e cada venda/oferta vira um aviso. */
-const SOLO = new Set(['floatingIsland', 'sales', 'offers', 'sellSignal', 'buySignal', 'calendar']);
+const SOLO = new Set(['floatingIsland', 'sales', 'offers', 'sellSignal', 'buySignal', 'calendar', 'dayReport']);
 
 /** Agrupa timers da mesma categoria/item que ficam prontos com até 60s de diferença. */
 export function groupTimers(timers, windowMs = 60_000) {
@@ -336,6 +338,7 @@ export function notificationText(group, lang = 'pt', tz = 'America/Sao_Paulo') {
   const time = ts => {
     try { return new Date(ts).toLocaleTimeString(en ? 'en-US' : 'pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: tz }); } catch { return new Date(ts).toISOString().slice(11, 16); }
   };
+  if (group.category === 'dayReport') return dayReportText(group.meta ?? {}, lang);
   if (group.category === 'sellSignal' || group.category === 'buySignal' || group.category === 'calendar') return strategyText(group, lang, tz);
   switch (group.category) {
     case 'daily':

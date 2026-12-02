@@ -5,6 +5,7 @@ import { extractTimers } from './farm-timers.js';
 import { detectPurchase, farmState } from './purchases.js';
 import { itemImage } from './item-image.js';
 import { strategyTimers, weekStats } from './strategy.js';
+import { buildDaySummary, coinsPerFlower, dayKey } from './daily.js';
 
 export const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -127,8 +128,13 @@ export async function storeTimers(farmId: number, farm: unknown) {
   const now = Date.now();
   // Guarda também o que já está pronto (até 3 dias): o aviso soma o total pronto de cada item.
   // Só gera aviso o que ficou pronto na última hora (push-tick); o que foi coletado some na próxima leitura.
+  // Vendas e compras primeiro: o resumo do dia precisa delas já guardadas.
+  await recordPurchases(farmId, farm).catch(e => console.error('compras falharam', (e as Error).message));
+  await recordSales(farmId, farm).catch(e => console.error('vendas falharam', (e as Error).message));
+  await detectFarmPurchase(farmId, farm).catch(e => console.error('detecção de compra falhou', (e as Error).message));
+  const report = await dayReport(farmId, farm, now).catch(e => { console.error('resumo do dia falhou', (e as Error).message); return null; });
   const strategy = await Promise.all([strategyPrices(), strategyWatch(farmId)]).then(([prices, watch]) => strategyTimers(farm, prices, now, watch)).catch(e => { console.error('estratégia falhou', (e as Error).message); return []; });
-  const rows = [...extractTimers(farm, now), ...strategy]
+  const rows = [...extractTimers(farm, now), ...strategy, ...(report ? [report] : [])]
     .filter((t: { readyAt: number }) => t.readyAt > now - 3 * 86400_000 && t.readyAt < now + 14 * 86400_000)
     .map((t: { key: string; category: string; name: string; image: string; readyAt: number; amount?: number; meta?: unknown }) => ({
       farm_id: farmId, timer_key: t.key, category: t.category, name: t.name, image: t.image, ready_at: new Date(t.readyAt).toISOString(),
@@ -143,11 +149,55 @@ export async function storeTimers(farmId: number, farm: unknown) {
     }
     if (error) throw error;
   }
-  await recordPurchases(farmId, farm).catch(e => console.error('compras falharam', (e as Error).message));
-  await recordSales(farmId, farm).catch(e => console.error('vendas falharam', (e as Error).message));
-  await detectFarmPurchase(farmId, farm).catch(e => console.error('detecção de compra falhou', (e as Error).message));
   return rows.length;
 }
+
+let coinRateCache: { loadedAt: number; rate: number } | null = null;
+async function coinRate() {
+  if (coinRateCache && Date.now() - coinRateCache.loadedAt < 6 * 3600_000) return coinRateCache.rate;
+  const res = await fetch('https://sfl.world/api/v1.1/exchange', { headers: { Accept: 'application/json', 'User-Agent': 'SFLPro/2.3' }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const rate = coinsPerFlower(res?.ok ? await res.json().catch(() => null) : null);
+  coinRateCache = { loadedAt: Date.now(), rate };
+  return rate;
+}
+
+/**
+ * Resumo do dia de farm. Guarda uma foto das moedas e do FLOWER na primeira leitura de cada dia
+ * (UTC). Quando o dia vira, fecha o resumo de ontem (vendas, compras e moedas do dia) e devolve
+ * o aviso no formato dos timers, para sair na hora em que o dia novo começa.
+ */
+async function dayReport(farmId: number, farm: any, now: number) {
+  const today = dayKey(now);
+  const yesterday = dayKey(now - 86400_000);
+  const { error } = await db.from('sflpro_daily').upsert(
+    { farm_id: farmId, day: today, coins: Number(farm?.coins ?? 0), balance: Number(farm?.balance ?? 0), at: new Date(now).toISOString() },
+    { onConflict: 'farm_id,day', ignoreDuplicates: true },
+  );
+  if (error) return null; // migração 20261201000000 ainda não aplicada
+  const { data: rows } = await db.from('sflpro_daily').select('day, coins, at, report').eq('farm_id', farmId).in('day', [yesterday, today]);
+  const start = rows?.find(r => r.day === yesterday);
+  const end = rows?.find(r => r.day === today);
+  if (!start || !end) return null;
+  let report = start.report;
+  if (!report) {
+    const from = `${yesterday}T00:00:00Z`;
+    const to = `${today}T00:00:00Z`;
+    const [{ data: sales }, { data: buys }, rate] = await Promise.all([
+      db.from('sflpro_sales').select('item, qty, sfl, tax, sold_at').eq('farm_id', farmId).gte('sold_at', from).lt('sold_at', to),
+      db.from('sflpro_purchases').select('item, qty, sfl, bought_at').eq('farm_id', farmId).gte('bought_at', from).lt('bought_at', to),
+      coinRate(),
+    ]);
+    report = buildDaySummary({
+      day: yesterday,
+      sales: (sales ?? []).map(s => ({ item: s.item, qty: Number(s.qty), sfl: Number(s.sfl), tax: Number(s.tax ?? 0), at: Date.parse(s.sold_at) })),
+      purchases: (buys ?? []).map(p => ({ item: p.item, qty: Number(p.qty), sfl: Number(p.sfl), at: Date.parse(p.bought_at) })),
+      coinsStart: Number(start.coins), coinsEnd: Number(end.coins), coinRate: rate,
+    });
+    await db.from('sflpro_daily').update({ report }).eq('farm_id', farmId).eq('day', yesterday);
+  }
+  return { key: `dayReport:${yesterday}`, category: 'dayReport', name: 'Day summary', image: 'Flower', readyAt: Date.parse(end.at), amount: 1, meta: report };
+}
+
 
 /**
  * Compra instantânea no mercado não deixa preço na fazenda: compara esta leitura com a anterior
