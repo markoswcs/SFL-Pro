@@ -49,7 +49,8 @@ type StrategyPrices = { at: number; p2p: Record<string, number>; history: Histor
 
 // Preços dos últimos 7 dias (uma foto por hora; NFTs a cada 2 h) para os avisos de compra e venda.
 // Guardados na memória da função por 10 min: a mesma rodada lê dezenas de fazendas.
-let priceCache: { loadedAt: number; value: StrategyPrices | null } | null = null;
+// Com NFTs a leitura passa de 1 MB, então só vem quando algum aviso de compra ou venda precisa dela.
+let priceCache: { loadedAt: number; withNft: boolean; value: StrategyPrices | null } | null = null;
 let nftNames: { loadedAt: number; names: Record<string, string> } | null = null;
 
 /** Nome de cada NFT por id ("c123", "w45"), da sfl.world (guardado por 6 h). */
@@ -65,11 +66,11 @@ async function loadNftNames() {
   return names;
 }
 
-async function strategyPrices(): Promise<StrategyPrices | null> {
-  if (priceCache && Date.now() - priceCache.loadedAt < 10 * 60_000) return priceCache.value;
+async function strategyPrices(withNft: boolean): Promise<StrategyPrices | null> {
+  if (priceCache && Date.now() - priceCache.loadedAt < 10 * 60_000 && (priceCache.withNft || !withNft)) return priceCache.value;
   const since = new Date(Date.now() - 7 * 86400_000).toISOString();
   const { data, error } = await db.from('sflpro_prices').select('at, p2p').gte('at', since).order('at');
-  if (error || !data?.length) { priceCache = { loadedAt: Date.now(), value: null }; return null; }
+  if (error || !data?.length) { priceCache = { loadedAt: Date.now(), withNft, value: null }; return null; }
   const picked: { at: number; p2p: Record<string, number> }[] = [];
   for (const row of data) {
     const at = new Date(row.at).getTime();
@@ -84,7 +85,7 @@ async function strategyPrices(): Promise<StrategyPrices | null> {
 
   // NFTs: floor mais recente e média/máx./mín. de 7 dias por id.
   let nft: NftPrices | null = null;
-  const { data: nftRows } = await db.from('sflpro_prices').select('at, nft').gte('at', since).not('nft', 'is', null).order('at');
+  const { data: nftRows } = !withNft ? { data: null } : await db.from('sflpro_prices').select('at, nft').gte('at', since).not('nft', 'is', null).order('at');
   if (nftRows?.length) {
     const t = nftRows.map(r => new Date(r.at).getTime());
     const series: Record<string, (number | null)[]> = {};
@@ -92,7 +93,7 @@ async function strategyPrices(): Promise<StrategyPrices | null> {
     const names = await loadNftNames().catch(() => ({} as Record<string, string>));
     nft = { at: t[t.length - 1], floors: nftRows[nftRows.length - 1].nft ?? {}, names, stats: weekStats({ t, items: series }) };
   }
-  priceCache = { loadedAt: Date.now(), value: { at: lastAt, p2p: last.p2p ?? {}, history: { t: picked.map(r => r.at), items }, nft } };
+  priceCache = { loadedAt: Date.now(), withNft, value: { at: lastAt, p2p: last.p2p ?? {}, history: { t: picked.map(r => r.at), items }, nft } };
   return priceCache.value;
 }
 
@@ -102,13 +103,15 @@ async function strategyWatch(farmId: number) {
   const items = new Map<string, { name: string; key?: string | null }>();
   let positions: unknown[] = [];
   let goal = 0;
+  const optIn = new Set<string>();
   for (const d of data ?? []) {
-    const prefs = (d.prefs ?? {}) as { watch?: { name: string; key?: string | null }[]; positions?: unknown[]; sellGoal?: number };
+    const prefs = (d.prefs ?? {}) as { enabled?: boolean; watch?: { name: string; key?: string | null }[]; positions?: unknown[]; sellGoal?: number; optIn?: Record<string, boolean> };
+    if (prefs.enabled !== false) for (const [k, on] of Object.entries(prefs.optIn ?? {})) if (on === true) optIn.add(k);
     for (const w of prefs.watch ?? []) if (w?.name) items.set(w.key ?? w.name, w);
     if ((prefs.positions?.length ?? 0) > positions.length) positions = prefs.positions!;
     if (prefs.sellGoal && !goal) goal = prefs.sellGoal;
   }
-  return { items: [...items.values()], positions, goal };
+  return { items: [...items.values()], positions, goal, optIn };
 }
 
 /** Guarda as vendas do mercado: depois que o jogador coleta, o jogo apaga o anúncio. */
@@ -133,7 +136,12 @@ export async function storeTimers(farmId: number, farm: unknown) {
   await recordSales(farmId, farm).catch(e => console.error('vendas falharam', (e as Error).message));
   await detectFarmPurchase(farmId, farm).catch(e => console.error('detecção de compra falhou', (e as Error).message));
   const report = await dayReport(farmId, farm, now).catch(e => { console.error('resumo do dia falhou', (e as Error).message); return null; });
-  const strategy = await Promise.all([strategyPrices(), strategyWatch(farmId)]).then(([prices, watch]) => strategyTimers(farm, prices, now, watch)).catch(e => { console.error('estratégia falhou', (e as Error).message); return []; });
+  // Avisos da aba Lucro são opt-in: sem ninguém pedindo, nem lê os preços (a maior parte do tráfego do banco).
+  const strategy = await strategyWatch(farmId).then(async watch => {
+    const trade = watch.optIn.has('sellSignal') || watch.optIn.has('buySignal');
+    if (!trade && !watch.optIn.has('calendar')) return [];
+    return strategyTimers(farm, await strategyPrices(trade), now, watch);
+  }).catch(e => { console.error('estratégia falhou', (e as Error).message); return []; });
   const rows = [...extractTimers(farm, now), ...strategy, ...(report ? [report] : [])]
     .filter((t: { readyAt: number }) => t.readyAt > now - 3 * 86400_000 && t.readyAt < now + 14 * 86400_000)
     .map((t: { key: string; category: string; name: string; image: string; readyAt: number; amount?: number; meta?: unknown }) => ({

@@ -10,6 +10,7 @@ const BATCH = 40; // fazendas por chamada; o limite da resposta é 5,5 MB
 const SUMMARY_AFTER = 6; // mais que isso na mesma rodada vira uma notificação só (com as quantidades)
 const WINDOW_MS = 60 * 60_000; // avisa o que ficou pronto na última hora (cobre falhas temporárias da API)
 const TICK_MS = 10_000; // intervalo do cron
+const RECENT_MS = 30_000; // janela das checagens rápidas (cobre a rodada anterior com folga)
 // Vendas e a ilha flutuante sempre chegam sozinhas: o valor recebido e a hora de fechar importam.
 const NEVER_SUMMARIZE = new Set(['sales', 'offers', 'floatingIsland', 'sellSignal', 'buySignal', 'calendar', 'dayReport']);
 const PRICES_EVERY_MS = 30 * 60_000; // uma foto dos preços do mercado a cada 30 min
@@ -91,11 +92,14 @@ async function refreshFarms() {
   return { refreshed, failed };
 }
 
-async function dispatch() {
+// windowMs: até quanto tempo atrás procurar o que ficou pronto. A varredura da última hora roda uma vez
+// por rodada (depois de reler as fazendas); as outras olham só os últimos segundos, para não reler a hora
+// inteira de timers várias vezes a cada 10 s.
+async function dispatch(windowMs = WINDOW_MS) {
   const now = Date.now();
   const { data: timers } = await db.from('sflpro_timers').select('*')
     .lte('ready_at', new Date(now).toISOString())
-    .gte('ready_at', new Date(now - WINDOW_MS).toISOString());
+    .gte('ready_at', new Date(now - windowMs).toISOString());
   if (!timers?.length) return 0;
 
   const byFarm = new Map<number, typeof timers>();
@@ -194,7 +198,7 @@ Deno.serve(async req => {
 
   const started = Date.now();
   // Envia primeiro o que já está pronto, para não atrasar por causa da leitura das fazendas.
-  const sentBefore = await dispatch();
+  const sentBefore = await dispatch(RECENT_MS);
   const farms = await refreshFarms();
   const sentAfter = await dispatch();
   const prices = await snapshotPrices().catch(e => { console.error('preços falharam', (e as Error).message); return false; });
@@ -207,7 +211,7 @@ Deno.serve(async req => {
   for (const at of moments) {
     if (at > until) break;
     await sleep(Math.max(0, at - Date.now() + 200));
-    sentSoon += await dispatch();
+    sentSoon += await dispatch(RECENT_MS);
   }
   await db.from('sflpro_sent').delete().lt('sent_at', new Date(Date.now() - 3 * 86400_000).toISOString());
   return json({ ok: true, ...farms, sent: sentBefore + sentAfter + sentSoon, soon: moments.length, prices, ms: Date.now() - started });
