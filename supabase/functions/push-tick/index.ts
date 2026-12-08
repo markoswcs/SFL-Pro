@@ -18,9 +18,8 @@ const NFT_EVERY_MS = 2 * 3600_000; // os floors dos NFTs (~850 itens) a cada 2 h
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-// Último bloco de 5 min em que a varredura completa (última hora) rodou.
-// A varredura completa roda 1 vez por bloco; as demais rodadas olham só os últimos 30 s.
-let lastFullSweepBucket = -1;
+const SWEEP_EVERY_MS = 5 * 60_000; // varredura completa da última hora (plano B para falhas)
+const REFRESHED_WINDOW_MS = 5 * 60_000; // fazendas recém-relidas: vendas e ofertas chegam com a hora em que fecharam
 
 // Vendas, ofertas e avisos de estratégia: a chave já identifica o aviso (o de vender leva o dia,
 // então sai no máximo uma vez por item por dia, mesmo com o preço mudando a cada foto).
@@ -63,9 +62,10 @@ async function refreshFarms() {
   // Reserva as fazendas no banco (SKIP LOCKED) para duas execuções seguidas não lerem a mesma.
   // Uma chamada de getFarms por execução: a API aceita ~1 a cada 5 s por IP e o cron roda a cada 10 s.
   const { data: due } = await db.rpc('sflpro_claim_due_farms', { max_rows: BATCH });
-  if (!due?.length) return { refreshed: 0, failed: 0 };
+  if (!due?.length) return { refreshed: 0, failed: 0, ids: [] as number[] };
 
   let refreshed = 0;
+  const ids: number[] = [];
   let failed = 0;
   try {
     const { farms } = await fetchFarms(due.map(f => Number(f.farm_id)));
@@ -87,13 +87,14 @@ async function refreshFarms() {
         next_fetch_at: new Date(now.getTime() + REFRESH_MS).toISOString(),
       }).eq('farm_id', row.farm_id);
       refreshed++;
+      ids.push(Number(row.farm_id));
     }
   } catch (error) {
     // Provavelmente limite da API; as fazendas reservadas voltam na próxima rodada.
     console.error('lote falhou', (error as Error).message);
     failed += due.length;
   }
-  return { refreshed, failed };
+  return { refreshed, failed, ids };
 }
 
 // windowMs: até quanto tempo atrás procurar o que ficou pronto. A varredura da última hora é
@@ -101,12 +102,16 @@ async function refreshFarms() {
 // última hora, então roda só 1 vez a cada 5 min (antes: a cada 10 s, o maior gasto de
 // leitura do banco). As outras olham só os últimos 30 s, para não reler a hora inteira
 // de timers várias vezes a cada 10 s.
-async function dispatch(windowMs = WINDOW_MS) {
+// farmIds: se vier, olha só essas fazendas.
+async function dispatch(windowMs = WINDOW_MS, farmIds?: number[]) {
   const now = Date.now();
+  if (farmIds && !farmIds.length) return 0;
   // Só as colunas usadas abaixo (antes: select('*') trazia meta e o resto em toda rodada).
-  const { data: timers } = await db.from('sflpro_timers').select('farm_id, timer_key, category, name, image, ready_at, amount, meta')
+  let query = db.from('sflpro_timers').select('farm_id, timer_key, category, name, image, ready_at, amount, meta')
     .lte('ready_at', new Date(now).toISOString())
     .gte('ready_at', new Date(now - windowMs).toISOString());
+  if (farmIds) query = query.in('farm_id', farmIds);
+  const { data: timers } = await query;
   if (!timers?.length) return 0;
 
   const byFarm = new Map<number, typeof timers>();
@@ -207,13 +212,14 @@ Deno.serve(async req => {
   // Envia primeiro o que já está pronto, para não atrasar por causa da leitura das fazendas.
   const sentBefore = await dispatch(RECENT_MS);
   const farms = await refreshFarms();
-  // Varredura completa da última hora só 1 vez a cada 5 min: ela relê todos os timers
-  // prontos na última hora e era o maior gasto de leitura do banco (rodava a cada 10 s).
-  // Em instância nova o contador recomeça e a varredura roda 1 vez (pior caso = como antes).
-  const sweepBucket = Math.floor(Date.now() / (5 * 60_000));
-  const fullSweep = sweepBucket !== lastFullSweepBucket;
-  if (fullSweep) lastFullSweepBucket = sweepBucket;
-  const sentAfter = await dispatch(fullSweep ? WINDOW_MS : RECENT_MS);
+  // Fazendas recém-relidas: o que apareceu nelas (venda, oferta aceita) pode ter fechado
+  // há mais de 30 s, então olha os últimos 5 min só dessas fazendas — não espera a varredura.
+  const sentRefreshed = await dispatch(REFRESHED_WINDOW_MS, farms.ids);
+  // Varredura completa da última hora só na rodada que cai nos primeiros 10 s de cada bloco
+  // de 5 min (pelo relógio, não pela memória da função, que reinicia com frequência).
+  // Era o maior gasto de leitura do banco quando rodava a cada 10 s.
+  const fullSweep = Date.now() % SWEEP_EVERY_MS < TICK_MS;
+  const sentAfter = sentRefreshed + await dispatch(fullSweep ? WINDOW_MS : RECENT_MS);
   const prices = await snapshotPrices().catch(e => { console.error('preços falharam', (e as Error).message); return false; });
   let sentSoon = 0;
   const until = started + TICK_MS - 500;
@@ -227,5 +233,5 @@ Deno.serve(async req => {
     sentSoon += await dispatch(RECENT_MS);
   }
   await db.from('sflpro_sent').delete().lt('sent_at', new Date(Date.now() - 3 * 86400_000).toISOString());
-  return json({ ok: true, ...farms, sent: sentBefore + sentAfter + sentSoon, soon: moments.length, prices, ms: Date.now() - started });
+  return json({ ok: true, refreshed: farms.refreshed, failed: farms.failed, sent: sentBefore + sentAfter + sentSoon, soon: moments.length, prices, ms: Date.now() - started });
 });
