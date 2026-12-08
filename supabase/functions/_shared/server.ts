@@ -2,7 +2,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import webpush from 'npm:web-push@3.6.7';
 import { extractTimers } from './farm-timers.js';
-import { detectPurchase, farmState } from './purchases.js';
+import { detectPurchase, farmState, purchaseHint } from './purchases.js';
 import { itemImage } from './item-image.js';
 import { strategyTimers, weekStats } from './strategy.js';
 import { buildDaySummary, coinsPerFlower, dayKey } from './daily.js';
@@ -48,7 +48,8 @@ type NftPrices = { at: number; floors: Record<string, number>; names: Record<str
 type StrategyPrices = { at: number; p2p: Record<string, number>; history: History; nft: NftPrices | null };
 
 // Preços dos últimos 7 dias (uma foto por hora; NFTs a cada 2 h) para os avisos de compra e venda.
-// Guardados na memória da função por 10 min: a mesma rodada lê dezenas de fazendas.
+// Guardados na memória da função por 30 min (antes: 10 min): as fotos novas caem a cada
+// 30 min, então um cache mais longo não deixa o sinal mais velho do que a foto mais recente.
 // Com NFTs a leitura passa de 1 MB, então só vem quando algum aviso de compra ou venda precisa dela.
 let priceCache: { loadedAt: number; withNft: boolean; value: StrategyPrices | null } | null = null;
 let nftNames: { loadedAt: number; names: Record<string, string> } | null = null;
@@ -67,7 +68,7 @@ async function loadNftNames() {
 }
 
 async function strategyPrices(withNft: boolean): Promise<StrategyPrices | null> {
-  if (priceCache && Date.now() - priceCache.loadedAt < 10 * 60_000 && (priceCache.withNft || !withNft)) return priceCache.value;
+  if (priceCache && Date.now() - priceCache.loadedAt < 30 * 60_000 && (priceCache.withNft || !withNft)) return priceCache.value;
   const since = new Date(Date.now() - 7 * 86400_000).toISOString();
   const { data, error } = await db.from('sflpro_prices').select('at, p2p').gte('at', since).order('at');
   if (error || !data?.length) { priceCache = { loadedAt: Date.now(), withNft, value: null }; return null; }
@@ -217,6 +218,9 @@ async function detectFarmPurchase(farmId: number, farm: unknown) {
   if (error) return; // migração 20261028000000 ainda não aplicada
   await db.from('sflpro_farms').update({ last_state: cur }).eq('farm_id', farmId);
   if (!row?.last_state) return;
+  // Sem sinal de compra (saldo não caiu ou nada cresceu), nem busca o preço: antes, cada
+  // leitura de fazenda (1/min) trazia a foto de preços inteira do banco à toa.
+  if (!purchaseHint(row.last_state, cur)) return;
   const { data: price } = await db.from('sflpro_prices').select('p2p').order('at', { ascending: false }).limit(1).maybeSingle();
   const found = detectPurchase(row.last_state, cur, price?.p2p ?? {});
   if (!found) return;

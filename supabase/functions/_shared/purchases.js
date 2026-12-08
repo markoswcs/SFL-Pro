@@ -24,6 +24,27 @@ export function farmState(farm, at = Date.now()) {
 }
 
 /**
+ * Pré-cheque barato (sem ler preço nenhum): só vale a pena buscar o preço P2P atual
+ * quando o saldo caiu E algum item cresceu no inventário/guarda-roupa. Na maioria das
+ * leituras (1 por minuto por fazenda) nada disso acontece — antes, cada leitura buscava
+ * a foto de preços inteira do banco mesmo sem compra nenhuma para detectar.
+ * É um superconjunto do teste do detectPurchase: se ele diz não, o detectPurchase
+ * também diria não, então pular a leitura não muda o resultado.
+ */
+export function purchaseHint(prev, cur) {
+  if (!prev || !cur || cur.at <= prev.at) return null;
+  let spent = prev.balance - cur.balance;
+  for (const [id, l] of Object.entries(prev.listings ?? {})) if (l.done && !cur.listings?.[id]) spent += l.net;
+  for (const [id, o] of Object.entries(cur.offers ?? {})) if (!prev.offers?.[id]) spent -= o.sfl;
+  for (const [id, o] of Object.entries(prev.offers ?? {})) if (!cur.offers?.[id] && !o.done) spent += o.sfl;
+  spent = Math.round(spent * 1e6) / 1e6;
+  if (spent < 0.0005) return null;
+  const grew = (a = {}, b = {}) => Object.entries(b).some(([item, q]) => num(a[item]) < q);
+  if (!grew(prev.inv, cur.inv) && !grew(prev.wardrobe, cur.wardrobe)) return null;
+  return { spent };
+}
+
+/**
  * Compara duas leituras. Devolve null se não houve compra, ou
  * { spent, at, item, qty, pending, candidates } — `pending` quando não dá para saber qual item foi.
  * `prices` é o preço P2P por unidade, usado para escolher o item que explica o valor gasto.

@@ -14,6 +14,16 @@ const isPushEndpoint = (url: unknown) => {
 
 // Mantém só o formato esperado das preferências, para nada estranho ir parar no banco.
 
+// Cache em memória da instância (a mesma ideia do priceCache de server.ts):
+// a resposta de preços só muda quando cai uma foto nova (a cada 30 min), então não faz
+// sentido reler 14 dias de fotos do banco a cada abertura do app. 10 min de TTL por
+// segurança; instância nova lê do banco 1 vez e passa a servir do cache.
+let pricesCache: { loadedAt: number; body: string } | null = null;
+const PRICES_CACHE_MS = 10 * 60_000;
+// Série de um NFT por chave, mesmo motivo (a consulta lia 7 dias de floors a cada abertura).
+const nftHistoryCache = new Map<string, { loadedAt: number; body: { t: number[]; v: number[] } }>();
+const NFT_HISTORY_CACHE_MS = 10 * 60_000;
+
 async function findDevice(endpoint: unknown) {
   if (!isPushEndpoint(endpoint)) return null;
   const { data } = await db.from('sflpro_devices').select('*').eq('endpoint', String(endpoint)).maybeSingle();
@@ -83,8 +93,14 @@ Deno.serve(async req => {
 
       case 'prices': {
         // Histórico dos preços P2P em colunas: { t: [ms…], items: { Nome: [preço…] } }.
-        // Últimas 48 h de hora em hora, depois uma foto a cada 6 h até 30 dias.
-        const since = new Date(Date.now() - 30 * 86400_000).toISOString();
+        // Últimas 48 h de hora em hora, depois uma foto a cada 6 h até 14 dias.
+        // (Antes: 30 dias — o app só usa 7 dias de estatísticas, o resto era peso morto.)
+        if (pricesCache && Date.now() - pricesCache.loadedAt < PRICES_CACHE_MS) {
+          return new Response(pricesCache.body, {
+            headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
+          });
+        }
+        const since = new Date(Date.now() - 14 * 86400_000).toISOString();
         type Row = { at: string; p2p: Record<string, number>; usd?: number | null; nft?: Record<string, number> | null };
         let { data, error } = await db.from('sflpro_prices').select('at, p2p, usd').gte('at', since).order('at') as { data: Row[] | null; error: unknown };
         // Sem a coluna usd ainda: devolve só os recursos.
@@ -130,7 +146,9 @@ Deno.serve(async req => {
           }
         }
         const body = { t: picked.map(r => new Date(r.at).getTime()), items, usd: picked.map(r => (r.usd == null ? null : Number(r.usd))), nft };
-        return new Response(JSON.stringify(body), {
+        const bodyText = JSON.stringify(body);
+        pricesCache = { loadedAt: Date.now(), body: bodyText };
+        return new Response(bodyText, {
           headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
         });
       }
@@ -139,11 +157,15 @@ Deno.serve(async req => {
         // Série de 7 dias do floor de um NFT, para o gráfico da gaveta.
         const key = String(body.key ?? '');
         if (!/^[cw]\d{1,6}$/.test(key)) return json({ error: 'NFT inválido.' }, 400);
+        const cached = nftHistoryCache.get(key);
+        if (cached && Date.now() - cached.loadedAt < NFT_HISTORY_CACHE_MS) return json(cached.body);
         const since = new Date(Date.now() - 7 * 86400_000).toISOString();
         const { data, error } = await db.from('sflpro_prices').select('at, nft').gte('at', since).order('at');
         if (error) return json({ error: 'Histórico indisponível.' }, 503);
         const rows = (data ?? []).filter(r => r.nft?.[key] != null);
-        return json({ t: rows.map(r => new Date(r.at).getTime()), v: rows.map(r => Number(r.nft[key])) });
+        const out = { t: rows.map(r => new Date(r.at).getTime()), v: rows.map(r => Number(r.nft[key])) };
+        nftHistoryCache.set(key, { loadedAt: Date.now(), body: out });
+        return json(out);
       }
 
       case 'purchases': {

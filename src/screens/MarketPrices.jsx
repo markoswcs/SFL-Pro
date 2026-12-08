@@ -20,7 +20,7 @@ const signed = (v, fmt) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
 const usd = v => money(v, 'usd');
 const n = v => Number(String(v ?? '').replace(',', '.')) || 0;
 
-export const usePriceHistory = () => useResource('price-history', priceHistory, { ttl: 10 * 60_000 });
+export const usePriceHistory = () => useResource('price-history', priceHistory, { ttl: 30 * 60_000 });
 export function useNfts() {
   const res = useResource('nfts', () => api.nfts().then(normalizeNfts), { ttl: 10 * 60_000 });
   return { ...res, data: res.data ?? [] };
@@ -105,7 +105,7 @@ function Segmented({ value, options, onChange }) {
 function ItemSheet({ row, history, farm, owned, rate, currency, onBuy, onClose }) {
   const t = useT();
   const { name, stats, sig, taxRate, nft } = row;
-  const nftSeries = useResource(`nft-h:${nft?.key}`, () => nftHistory(nft.key), { ttl: 10 * 60_000, enabled: !!nft });
+  const nftSeries = useResource(`nft-h:${nft?.key}`, () => nftHistory(nft.key), { ttl: 30 * 60_000, enabled: !!nft });
   const points = nft
     ? [...(nftSeries.data?.t ?? []).map((at, i) => ({ at, v: nftSeries.data.v[i] })), ...(stats.current > 0 ? [{ at: Date.now(), v: stats.current }] : [])]
     : stats.points.filter(p => p.at >= Date.now() - 7 * 86400_000);

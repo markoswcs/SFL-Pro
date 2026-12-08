@@ -18,6 +18,10 @@ const NFT_EVERY_MS = 2 * 3600_000; // os floors dos NFTs (~850 itens) a cada 2 h
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
+// Último bloco de 5 min em que a varredura completa (última hora) rodou.
+// A varredura completa roda 1 vez por bloco; as demais rodadas olham só os últimos 30 s.
+let lastFullSweepBucket = -1;
+
 // Vendas, ofertas e avisos de estratégia: a chave já identifica o aviso (o de vender leva o dia,
 // então sai no máximo uma vez por item por dia, mesmo com o preço mudando a cada foto).
 const KEYED = new Set(['sales', 'offers', 'sellSignal', 'buySignal', 'calendar', 'dayReport']);
@@ -92,12 +96,15 @@ async function refreshFarms() {
   return { refreshed, failed };
 }
 
-// windowMs: até quanto tempo atrás procurar o que ficou pronto. A varredura da última hora roda uma vez
-// por rodada (depois de reler as fazendas); as outras olham só os últimos segundos, para não reler a hora
-// inteira de timers várias vezes a cada 10 s.
+// windowMs: até quanto tempo atrás procurar o que ficou pronto. A varredura da última hora é
+// o "plano B" para cobrir falhas temporárias da API — ela relê TODOS os timers prontos na
+// última hora, então roda só 1 vez a cada 5 min (antes: a cada 10 s, o maior gasto de
+// leitura do banco). As outras olham só os últimos 30 s, para não reler a hora inteira
+// de timers várias vezes a cada 10 s.
 async function dispatch(windowMs = WINDOW_MS) {
   const now = Date.now();
-  const { data: timers } = await db.from('sflpro_timers').select('*')
+  // Só as colunas usadas abaixo (antes: select('*') trazia meta e o resto em toda rodada).
+  const { data: timers } = await db.from('sflpro_timers').select('farm_id, timer_key, category, name, image, ready_at, amount, meta')
     .lte('ready_at', new Date(now).toISOString())
     .gte('ready_at', new Date(now - windowMs).toISOString());
   if (!timers?.length) return 0;
@@ -150,7 +157,7 @@ async function dispatch(windowMs = WINDOW_MS) {
     }
     const items = [...byItem.values()];
 
-    const { data: devices } = await db.from('sflpro_devices').select('*').eq('farm_id', farmId);
+    const { data: devices } = await db.from('sflpro_devices').select('id, endpoint, p256dh, auth, prefs').eq('farm_id', farmId);
     // Aviso que nenhum aparelho conseguiu receber é desmarcado para a próxima rodada tentar de novo.
     const attempted = new Set<string>();
     const delivered = new Set<string>();
@@ -200,7 +207,13 @@ Deno.serve(async req => {
   // Envia primeiro o que já está pronto, para não atrasar por causa da leitura das fazendas.
   const sentBefore = await dispatch(RECENT_MS);
   const farms = await refreshFarms();
-  const sentAfter = await dispatch();
+  // Varredura completa da última hora só 1 vez a cada 5 min: ela relê todos os timers
+  // prontos na última hora e era o maior gasto de leitura do banco (rodava a cada 10 s).
+  // Em instância nova o contador recomeça e a varredura roda 1 vez (pior caso = como antes).
+  const sweepBucket = Math.floor(Date.now() / (5 * 60_000));
+  const fullSweep = sweepBucket !== lastFullSweepBucket;
+  if (fullSweep) lastFullSweepBucket = sweepBucket;
+  const sentAfter = await dispatch(fullSweep ? WINDOW_MS : RECENT_MS);
   const prices = await snapshotPrices().catch(e => { console.error('preços falharam', (e as Error).message); return false; });
   let sentSoon = 0;
   const until = started + TICK_MS - 500;
