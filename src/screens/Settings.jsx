@@ -9,18 +9,20 @@ export function CredentialsForm({ settings, onSaved, compact = false }) {
   const t = useT();
   const toast = useToast();
   const [farmId, setFarmId] = useState(settings.farmId);
+  const [apiKey, setApiKey] = useState(settings.communityApiKey || '');
   const [state, setState] = useState({ busy: false, error: null, ok: null });
 
   async function save(e) {
     e.preventDefault();
     const id = farmId.trim().replace(/\D/g, '');
     if (!id) { setState({ busy: false, error: t('form.required'), ok: null }); return; }
+    if (!apiKey.trim()) { setState({ busy: false, error: t('form.apiRequired'), ok: null }); return; }
     setState({ busy: true, error: null, ok: null });
     try {
-      const farm = await api.farm(id);
+      const farm = await api.farm(id, apiKey.trim());
       setState({ busy: false, error: null, ok: t('form.found', { name: farm?.username ? `: ${farm.username}` : '' }) });
       const changed = id !== settings.farmId;
-      setSettings({ farmId: id });
+      setSettings({ farmId: id, communityApiKey: apiKey.trim() });
       // Trocou de fazenda com o push ativo: reinscreve este aparelho na fazenda nova.
       if (changed && settings.pushEndpoint && (await getSubscription())) {
         await enablePush({ farmId: id, prefs: settings.prefs }).catch(() => {});
@@ -36,8 +38,13 @@ export function CredentialsForm({ settings, onSaved, compact = false }) {
     <form onSubmit={save} style={{ display: 'grid', gap: 14 }}>
       <div className="field">
         <label htmlFor="farm-id">{t('form.farmId')}</label>
-        <input id="farm-id" className="input" inputMode="numeric" autoComplete="off" placeholder="2601876753363557" value={farmId} onChange={e => setFarmId(e.target.value)} />
+        <input id="farm-id" className="input" inputMode="numeric" autoComplete="off" placeholder="123456" value={farmId} onChange={e => setFarmId(e.target.value)} />
         <span className="hint">{t('form.farmIdHint')}</span>
+      </div>
+      <div className="field">
+        <label htmlFor="api-key">{t('form.apiKey')}</label>
+        <input id="api-key" className="input" type="password" autoComplete="off" spellCheck={false} placeholder="sfl.…" value={apiKey} onChange={e => setApiKey(e.target.value)} />
+        <span className="hint">{t('form.apiHint')}</span>
       </div>
       {state.error && <Notice kind="err">{state.error}</Notice>}
       {state.ok && <Notice kind="ok">{state.ok}</Notice>}

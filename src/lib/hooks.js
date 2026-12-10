@@ -12,7 +12,7 @@ export function useNow(intervalMs = 1000) {
 }
 
 /** Carrega fazenda, resumo público, preços e câmbio, com atualização periódica. */
-export function useGameData({ farmId }) {
+export function useGameData({ farmId, apiKey }) {
   const [state, setState] = useState({ farm: null, land: null, prices: null, exchange: null, error: null, loading: true, updatedAt: null });
   const busy = useRef(false);
 
@@ -36,7 +36,7 @@ export function useGameData({ farmId }) {
       updatedAt: Date.now(),
     }));
     busy.current = false;
-  }, [farmId]);
+  }, [farmId, apiKey]);
 
   useEffect(() => {
     refresh();

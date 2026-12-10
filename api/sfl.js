@@ -1,5 +1,4 @@
 // Proxy do mesmo domínio para as APIs do jogo, que não liberam CORS para o navegador.
-// A chave da Community API fica só aqui (variável SFL_API_KEY) e nunca chega ao navegador.
 // A API limita ~1 requisição a cada 5 s por IP, então as respostas ficam em cache na borda da Vercel.
 const ALLOWED_HOSTS = new Set(['sfl.world', 'api.sunflower-land.com', 'api.yakkamon.com']);
 
@@ -26,8 +25,8 @@ export default async function handler(req, res) {
 
   const headers = { Accept: 'application/json', 'User-Agent': 'SFLPro/2.0 (+https://github.com/markoswcs/SuperSFL)' };
   if (target.hostname === 'api.sunflower-land.com') {
-    const key = process.env.SFL_API_KEY;
-    if (!key) return res.status(500).json({ error: 'Servidor sem SFL_API_KEY configurada.' });
+    const key = req.headers['x-api-key'];
+    if (typeof key !== 'string' || !key.trim()) return res.status(401).json({ error: 'Informe sua API Key nos ajustes.' });
     headers['x-api-key'] = key;
   }
 
@@ -42,7 +41,9 @@ export default async function handler(req, res) {
     const isImage = (upstream.headers.get('content-type') ?? '').startsWith('image/');
     const body = isImage ? Buffer.from(await upstream.arrayBuffer()) : await upstream.text();
     const ttl = cacheSeconds(target);
-    res.setHeader('Cache-Control', upstream.ok ? `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 4}` : 'no-store');
+    res.setHeader('Cache-Control', target.hostname === 'api.sunflower-land.com'
+      ? 'private, no-store'
+      : upstream.ok ? `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 4}` : 'no-store');
     res.setHeader('Content-Type', upstream.headers.get('content-type') ?? 'application/json');
     return res.status(upstream.status).send(body);
   } catch (error) {

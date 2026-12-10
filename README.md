@@ -2,7 +2,7 @@
 
 App web instalável (PWA) para jogadores de **Sunflower Land**: timers de tudo o que está crescendo na fazenda, mercado com preços em reais e **notificações push em tempo real**, escolhendo categoria por categoria e item por item o que avisar.
 
-O jogador só informa o **Farm ID**. A chave da Community API fica no servidor.
+Cada jogador informa seu **Farm ID** e sua própria **Community API Key**. A chave fica salva no navegador e é enviada ao proxy para as consultas do app. As notificações em segundo plano ainda usam a chave configurada no servidor Supabase.
 
 ## Funcionalidades
 
@@ -19,7 +19,7 @@ O jogador só informa o **Farm ID**. A chave da Community API fica no servidor.
 
 ```
 Navegador (Vite + React, PWA)
-  ├─ /api/sfl  → função da Vercel: proxy para sfl.world e api.sunflower-land.com (adiciona SFL_API_KEY, cache na borda)
+  ├─ /api/sfl  → função da Vercel: proxy para sfl.world e api.sunflower-land.com (repassa a chave do jogador; respostas privadas sem cache compartilhado)
   └─ push-api  → edge function Supabase: inscreve/desinscreve o aparelho e salva preferências
 Supabase
   ├─ pg_cron (a cada 15 s) → push-tick: lê as fazendas em lote (getFarms), guarda os timers e envia os pushes
@@ -32,7 +32,7 @@ As regras de tempo ficam em `supabase/functions/_shared/farm-timers.js` e são u
 
 ```bash
 npm install
-cp .env.example .env.local   # preencha SFL_API_KEY
+cp .env.example .env.local   # opcional para as variáveis públicas do app
 npm run dev
 ```
 
@@ -43,7 +43,7 @@ Testes das regras de tempo: `npm test`.
 ### Vercel (site)
 
 1. Importe o repositório na Vercel. O `vercel.json` já define build e rotas.
-2. Em **Settings → Environment Variables**, crie `SFL_API_KEY` com a chave da Community API.
+2. Cada jogador informa sua Community API Key na tela de ajustes do app.
 
 ### Supabase (notificações)
 

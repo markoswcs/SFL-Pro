@@ -120,7 +120,7 @@ function Shell() {
   const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('tab') ?? HOME[game]);
   const [update, setUpdate] = useState(null);
   const [support, setSupport] = useState(false);
-  const data = useGameData({ farmId: settings.farmId });
+  const data = useGameData({ farmId: settings.farmId, apiKey: settings.communityApiKey });
   const now = useNow(15_000);
 
   // Envia as preferências ao servidor um instante depois da última mudança, venha de qual tela vier

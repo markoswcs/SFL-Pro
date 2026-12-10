@@ -4,6 +4,7 @@ import { defaultPrefs } from '../../supabase/functions/_shared/farm-timers.js';
 const KEY = 'sflpro:v2';
 const DEFAULTS = {
   farmId: '',
+  communityApiKey: '',
   currency: 'brl',
   sound: true,
   localAlerts: true,
