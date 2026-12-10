@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { flower, money, num } from '../lib/format.js';
 import { useResource } from '../lib/hooks.js';
@@ -54,8 +54,12 @@ function Thumb({ item, size = 28 }) {
   return <ItemImg name={item?.name ?? item} size={size} />;
 }
 
-/** Gráfico simples do preço no período, com a média de 7 dias tracejada. */
-function Sparkline({ points, avg }) {
+/** Gráfico simples do preço no período, com a média de 7 dias tracejada.
+ *  Interativo: arrastar ou tocar no gráfico mostra o valor e a data/hora do ponto mais próximo. */
+function Sparkline({ points, avg, rate = 0, currency }) {
+  const { lang } = useSettings();
+  const [active, setActive] = useState(null);
+  const ref = useRef(null);
   if (points.length < 2) return null;
   const W = 320;
   const H = 90;
@@ -67,11 +71,53 @@ function Sparkline({ points, avg }) {
   const x = at => ((at - t0) / (t1 - t0 || 1)) * (W - 8) + 4;
   const y = v => H - 6 - ((v - min) / (max - min || 1)) * (H - 12);
   const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  const up = vs[vs.length - 1] >= vs[0];
+  const pick = e => {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const vx = ((e.clientX - rect.left) / rect.width) * W;
+    let best = 0;
+    let bd = Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const dist = Math.abs(x(points[i].at) - vx);
+      if (dist < bd) { bd = dist; best = i; }
+    }
+    setActive(best);
+  };
+  const p = active != null ? points[active] : null;
+  const px = p ? (x(p.at) / W) * 100 : 0;
+  const py = p ? (y(p.v) / H) * 100 : 0;
+  const when = p ? new Date(p.at).toLocaleString(locale(lang), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
   return (
-    <svg className="spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Histórico de preço">
-      {avg > 0 && <line x1="0" x2={W} y1={y(avg)} y2={y(avg)} className="spark-avg" />}
-      <path d={d} className={vs[vs.length - 1] >= vs[0] ? 'spark-up' : 'spark-down'} />
-    </svg>
+    <div
+      className="spark-wrap" ref={ref}
+      onPointerDown={pick} onPointerMove={pick}
+      onPointerLeave={e => { if (e.pointerType === 'mouse') setActive(null); }}
+    >
+      <svg className="spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Histórico de preço">
+        {avg > 0 && <line x1="0" x2={W} y1={y(avg)} y2={y(avg)} className="spark-avg" />}
+        <path d={d} className={up ? 'spark-up' : 'spark-down'} />
+      </svg>
+      {p && (
+        <>
+          <div className="spark-guide" style={{ left: `${px}%` }} />
+          <div className="spark-dot" style={{ left: `${px}%`, top: `${py}%`, borderColor: up ? 'var(--leaf)' : 'var(--ember)' }} />
+          <div
+            className="spark-tip"
+            style={{
+              left: `${Math.min(Math.max(px, 16), 84)}%`,
+              transform: 'translateX(-50%)',
+              ...(py < 45 ? { bottom: 6 } : { top: 6 }),
+            }}
+          >
+            <strong>{flower(p.v)}</strong>
+            {rate > 0 && <span>{money(p.v * rate, currency)}</span>}
+            <small>{when}</small>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -127,7 +173,7 @@ function ItemSheet({ row, history, farm, owned, rate, currency, onBuy, onClose }
       </div>
       {points.length > 1 ? (
         <div className="card spark-card">
-          <Sparkline points={points} avg={stats.avg7} />
+          <Sparkline points={points} avg={stats.avg7} rate={rate} currency={currency} />
           <div className="row spark-legend">
             <span>{t('price.min')} {flower(stats.min7)}</span><span className="grow" style={{ textAlign: 'center' }}>{t('price.avg')} {flower(stats.avg7)}</span><span>{t('price.max')} {flower(stats.max7)}</span>
           </div>
