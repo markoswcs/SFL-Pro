@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import sflProxy from './api/sfl.js';
@@ -8,8 +8,6 @@ import translateApi from './api/translate.js';
 const devApi = {
   name: 'dev-api',
   configureServer(server) {
-    // Disponibiliza SFL_API_KEY do .env.local para o proxy, como a Vercel faz em produção.
-    process.env.SFL_API_KEY ??= loadEnv(server.config.mode, process.cwd(), '').SFL_API_KEY;
     // Mesmo formato (req/res) das funções da Vercel, para rodar os handlers de api/ sem mudanças.
     const route = (path, handler) => server.middlewares.use(path, async (req, res) => {
       const url = new URL(req.url, 'http://localhost');

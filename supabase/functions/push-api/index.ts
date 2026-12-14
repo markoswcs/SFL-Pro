@@ -20,6 +20,10 @@ const isPushEndpoint = (url: unknown) => {
 // segurança; instância nova lê do banco 1 vez e passa a servir do cache.
 let pricesCache: { loadedAt: number; body: string } | null = null;
 const PRICES_CACHE_MS = 10 * 60_000;
+// Foto da fazenda por id, mesmo motivo do cache de preços: a tela da fazenda atualiza
+// a cada 60 s e a API do jogo limita ~1 requisição a cada 5 s por IP.
+const farmCache = new Map<number, { at: number; farm: unknown }>();
+const FARM_CACHE_MS = 45_000;
 // Série de um NFT por chave, mesmo motivo (a consulta lia 7 dias de floors a cada abertura).
 const nftHistoryCache = new Map<string, { loadedAt: number; body: { t: number[]; v: number[] } }>();
 const NFT_HISTORY_CACHE_MS = 10 * 60_000;
@@ -89,6 +93,48 @@ Deno.serve(async req => {
           tag: 'sflpro-test',
         });
         return ok ? json({ ok: true }) : json({ error: 'O navegador recusou o envio. Desative e ative de novo.' }, 502);
+      }
+
+      case 'farm': {
+        // Foto da fazenda para a tela ao vivo: usa a chave guardada da fazenda, ou a do servidor.
+        const farmId = Number(String(body.farmId ?? '').replace(/\D/g, ''));
+        if (!farmId) return json({ error: 'Informe o Farm ID.' }, 400);
+        const cached = farmCache.get(farmId);
+        if (cached && Date.now() - cached.at < FARM_CACHE_MS) return json({ ok: true, farm: cached.farm });
+        const farm = await fetchFarm(farmId);
+        farmCache.set(farmId, { at: Date.now(), farm });
+        return json({ ok: true, farm });
+      }
+
+      case 'saveFarmKey': {
+        // Guarda a chave da Community API desta fazenda. A chave nunca volta ao navegador
+        // e nunca aparece em log: a resposta só diz se há chave guardada ou não.
+        const farmId = Number(String(body.farmId ?? '').replace(/\D/g, ''));
+        if (!farmId) return json({ error: 'Informe o Farm ID.' }, 400);
+        const key = typeof body.api_key === 'string' ? body.api_key.trim() : '';
+        if (!key) {
+          // Chave em branco apaga a guardada: a fazenda volta a usar a chave do servidor.
+          const { error } = await db.from('sflpro_farm_keys').delete().eq('farm_id', farmId);
+          if (error) return json({ error: 'Não foi possível remover a chave. Tente de novo.' }, 503);
+          return json({ ok: true, hasKey: false });
+        }
+        // Garante a linha da fazenda (a chave tem FK para ela).
+        const { error: farmErr } = await db.from('sflpro_farms')
+          .upsert({ farm_id: farmId }, { onConflict: 'farm_id', ignoreDuplicates: true });
+        if (farmErr) return json({ error: 'Não foi possível salvar a chave. Tente de novo.' }, 503);
+        const { error } = await db.from('sflpro_farm_keys')
+          .upsert({ farm_id: farmId, api_key: key, updated_at: new Date().toISOString() }, { onConflict: 'farm_id' });
+        if (error) return json({ error: 'Não foi possível salvar a chave. Tente de novo.' }, 503);
+        return json({ ok: true, hasKey: true });
+      }
+
+      case 'farmKeyStatus': {
+        // Só diz se há chave guardada para a fazenda; o valor nunca sai do servidor.
+        const farmId = Number(String(body.farmId ?? '').replace(/\D/g, ''));
+        if (!farmId) return json({ error: 'Informe o Farm ID.' }, 400);
+        const { data, error } = await db.from('sflpro_farm_keys').select('farm_id').eq('farm_id', farmId).maybeSingle();
+        if (error) return json({ ok: true, hasKey: false }); // tabela ainda sem a migração 20261210
+        return json({ ok: true, hasKey: !!data });
       }
 
       case 'prices': {

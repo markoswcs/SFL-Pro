@@ -4,7 +4,7 @@ import { defaultPrefs } from '../../supabase/functions/_shared/farm-timers.js';
 const KEY = 'sflpro:v2';
 const DEFAULTS = {
   farmId: '',
-  communityApiKey: '',
+  apiKey: '', // Community API key do jogador; fica só neste aparelho (localStorage)
   currency: 'brl',
   sound: true,
   localAlerts: true,

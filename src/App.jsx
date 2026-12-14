@@ -120,7 +120,7 @@ function Shell() {
   const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('tab') ?? HOME[game]);
   const [update, setUpdate] = useState(null);
   const [support, setSupport] = useState(false);
-  const data = useGameData({ farmId: settings.farmId, apiKey: settings.communityApiKey });
+  const data = useGameData({ farmId: settings.farmId });
   const now = useNow(15_000);
 
   // Envia as preferências ao servidor um instante depois da última mudança, venha de qual tela vier
@@ -185,8 +185,9 @@ function Shell() {
     setSettings({ game: id });
     go(HOME[id]);
   };
-  // O Yakkamon não precisa de Farm ID; só o idioma.
-  const needsSetup = !settings.lang || (game === 'sfl' && !settings.farmId);
+  // O Yakkamon não precisa de Farm ID; só o idioma. O SFL Pro entra com Farm ID
+  // + chave pessoal da Community API (cada jogador usa a própria chave).
+  const needsSetup = !settings.lang || (game === 'sfl' && (!settings.farmId || !settings.apiKey));
   const tabs = TABS[game];
   // Tour de boas-vindas: aparece uma vez, depois que a fazenda carrega.
   const showTour = !needsSetup && !settings.tourDone && !!data.farm;
