@@ -46,8 +46,21 @@ export async function enablePush({ farmId, prefs }) {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') throw new Error(t('alerts.denied'));
   const reg = await navigator.serviceWorker.ready;
-  const sub = (await reg.pushManager.getSubscription())
-    ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
+  let sub = await reg.pushManager.getSubscription();
+  // Inscrição feita com chave VAPID antiga é recusada pelo serviço de push (403):
+  // se a chave da inscrição atual não é a de hoje, cancela e inscreve de novo.
+  if (sub) {
+    const current = sub.options?.applicationServerKey;
+    const wanted = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+    const same = current && new Uint8Array(current).length === wanted.length
+      && new Uint8Array(current).every((byte, i) => byte === wanted[i]);
+    if (!same) {
+      await callServer({ action: 'unsubscribe', endpoint: sub.endpoint }).catch(() => {});
+      await sub.unsubscribe().catch(() => {});
+      sub = null;
+    }
+  }
+  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
   await callServer({ action: 'subscribe', farmId, prefs: withLang(prefs), subscription: sub.toJSON() });
   return sub.endpoint;
 }
