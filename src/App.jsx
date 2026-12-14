@@ -185,8 +185,9 @@ function Shell() {
     setSettings({ game: id });
     go(HOME[id]);
   };
-  // O Yakkamon não precisa de Farm ID; só o idioma.
-  const needsSetup = !settings.lang || (game === 'sfl' && !settings.farmId);
+  // O Yakkamon não precisa de Farm ID; só o idioma. O SFL Pro entra com Farm ID
+  // + chave pessoal da Community API (cada jogador usa a própria chave).
+  const needsSetup = !settings.lang || (game === 'sfl' && (!settings.farmId || !settings.apiKey));
   const tabs = TABS[game];
   // Tour de boas-vindas: aparece uma vez, depois que a fazenda carrega.
   const showTour = !needsSetup && !settings.tourDone && !!data.farm;

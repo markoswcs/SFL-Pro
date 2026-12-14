@@ -29,12 +29,30 @@ export class FarmError extends Error {
   constructor(message: string, public kind: string) { super(message); }
 }
 
-// Chave da Community API do dono do app; lê qualquer fazenda, então o usuário só informa o Farm ID.
+// Chave da Community API do dono do app (fallback); lê qualquer fazenda, então o usuário só informa o Farm ID.
+// Cada fazenda pode ter a própria chave guardada em sflpro_farm_keys: ela vale mais que o fallback.
 const API_KEY = Deno.env.get('SFL_API_KEY') ?? '';
-const API_HEADERS = { 'x-api-key': API_KEY, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'SFLPro/2.0' };
+const headersFor = (key?: string | null) => ({
+  'x-api-key': key?.trim() ? key.trim() : API_KEY,
+  Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'SFLPro/2.0',
+});
 
-export async function fetchFarm(farmId: string | number) {
-  const res = await fetch(`https://api.sunflower-land.com/community/farms/${farmId}`, { headers: API_HEADERS, signal: AbortSignal.timeout(15_000) });
+/** Chaves guardadas por fazenda (só a service role lê a tabela). Sem a migração aplicada, volta vazio e tudo usa o fallback. */
+async function farmKeys(ids: number[]): Promise<Map<number, string>> {
+  const map = new Map<number, string>();
+  if (!ids.length) return map;
+  const { data, error } = await db.from('sflpro_farm_keys').select('farm_id, api_key').in('farm_id', ids);
+  if (error) return map; // tabela ainda sem a migração 20261210: usa o fallback para todas
+  for (const row of data ?? []) {
+    const key = String(row.api_key ?? '').trim();
+    if (key) map.set(Number(row.farm_id), key);
+  }
+  return map;
+}
+
+export async function fetchFarm(farmId: string | number, key?: string | null) {
+  const apiKey = key?.trim() ? key.trim() : (await farmKeys([Number(farmId)])).get(Number(farmId));
+  const res = await fetch(`https://api.sunflower-land.com/community/farms/${farmId}`, { headers: headersFor(apiKey), signal: AbortSignal.timeout(15_000) });
   const data = await res.json().catch(() => null);
   if (res.status === 401 || /api key/i.test(String(data?.error ?? ''))) throw new FarmError('O servidor está sem acesso à API do jogo.', 'server-key');
   if (res.status === 404) throw new FarmError('Fazenda não encontrada.', 'not-found');
@@ -245,15 +263,37 @@ async function recordPurchases(farmId: number, farm: any) {
 /**
  * Busca várias fazendas numa chamada (POST /community/getFarms, até 100 ids).
  * Fazendas grandes podem estourar o limite de 5,5 MB da resposta; essas voltam em "skipped".
+ * Uma chamada por chave: cada fazenda usa a própria chave guardada, e quem não tem chave
+ * cai no grupo do fallback (SFL_API_KEY). Uma chave inválida não derruba as outras:
+ * as fazendas desse grupo voltam como "não retornadas" e tentam de novo com espera crescente.
  */
 export async function fetchFarms(ids: number[]) {
-  const res = await fetch('https://api.sunflower-land.com/community/getFarms', {
-    method: 'POST', headers: API_HEADERS, body: JSON.stringify({ ids }), signal: AbortSignal.timeout(40_000),
-  });
-  if (res.status === 429) throw new FarmError('Limite da API atingido.', 'rate-limit');
-  if (!res.ok) throw new FarmError(`getFarms respondeu ${res.status}`, 'server');
-  const data = await res.json();
-  return { farms: (data?.farms ?? {}) as Record<string, unknown>, skipped: (data?.skipped ?? []) as number[] };
+  const keys = await farmKeys(ids);
+  const groups = new Map<string, number[]>();
+  for (const id of ids) {
+    const key = keys.get(Number(id)) ?? '';
+    groups.set(key, [...(groups.get(key) ?? []), Number(id)]);
+  }
+  const farms: Record<string, unknown> = {};
+  const skipped: number[] = [];
+  let firstError: unknown = null;
+  for (const [key, groupIds] of groups) {
+    try {
+      const res = await fetch('https://api.sunflower-land.com/community/getFarms', {
+        method: 'POST', headers: headersFor(key || undefined), body: JSON.stringify({ ids: groupIds }), signal: AbortSignal.timeout(40_000),
+      });
+      if (res.status === 429) throw new FarmError('Limite da API atingido.', 'rate-limit');
+      if (!res.ok) throw new FarmError(`getFarms respondeu ${res.status}`, 'server');
+      const data = await res.json();
+      Object.assign(farms, data?.farms ?? {});
+      skipped.push(...(data?.skipped ?? []));
+    } catch (error) {
+      firstError ??= error;
+      console.error('getFarms falhou para um grupo', (error as Error).message);
+    }
+  }
+  if (!Object.keys(farms).length && !skipped.length && firstError) throw firstError;
+  return { farms, skipped };
 }
 
 export type Device = { id: string; farm_id: number; endpoint: string; p256dh: string; auth: string; prefs: Record<string, unknown> };

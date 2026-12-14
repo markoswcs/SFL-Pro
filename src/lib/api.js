@@ -1,6 +1,8 @@
 // Todas as chamadas passam por /api/sfl (proxy do mesmo domínio), porque as APIs do jogo
-// não liberam CORS. A chave da Community API é adicionada lá no servidor.
+// não liberam CORS. A Community API exige a chave do próprio jogador: ela fica guardada
+// no aparelho (ajustes) e vai no header x-api-key; o proxy só repassa.
 import { t } from '../i18n.js';
+import { getSettings } from './store.js';
 
 const GAME = 'https://api.sunflower-land.com/community';
 const SFL_WORLD = 'https://sfl.world/api';
@@ -16,7 +18,12 @@ export class ApiError extends Error {
 async function call(url) {
   let res;
   try {
-    res = await fetch(`/api/sfl?url=${encodeURIComponent(url)}`);
+    const headers = {};
+    if (url.startsWith(GAME)) {
+      const key = String(getSettings().apiKey ?? '').trim();
+      if (key) headers['x-api-key'] = key;
+    }
+    res = await fetch(`/api/sfl?url=${encodeURIComponent(url)}`, { headers });
   } catch {
     throw new ApiError(t('err.offline'), 0, 'offline');
   }
@@ -26,7 +33,7 @@ async function call(url) {
   if (res.ok) return data;
 
   const msg = String(data?.error ?? '');
-  if (res.status === 401 || /api key/i.test(msg)) throw new ApiError(t('err.server'), 401, 'server-key');
+  if (res.status === 401 || /api key/i.test(msg)) throw new ApiError(t('err.apiKey'), 401, 'api-key');
   if (res.status === 429) throw new ApiError(t('err.rate'), 429, 'rate-limit');
   if (res.status === 404) throw new ApiError(t('err.notFound'), 404, 'not-found');
   throw new ApiError(msg || t('err.generic'), res.status, 'server');

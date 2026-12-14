@@ -1,13 +1,14 @@
 // Proxy do mesmo domínio para as APIs do jogo, que não liberam CORS para o navegador.
-// A chave da Community API fica só aqui (variável SFL_API_KEY) e nunca chega ao navegador.
-// A API limita ~1 requisição a cada 5 s por IP, então as respostas ficam em cache na borda da Vercel.
+// Community API: cada jogador usa a própria chave, que o app guarda no aparelho e manda
+// no header x-api-key; aqui ela só é repassada. Não existe chave do servidor.
+// As outras APIs são públicas; as respostas delas ficam em cache na borda da Vercel
+// (a API limita ~1 requisição a cada 5 s por IP).
 const ALLOWED_HOSTS = new Set(['sfl.world', 'api.sunflower-land.com', 'api.yakkamon.com']);
 
 function cacheSeconds(url) {
   if (url.hostname === 'api.yakkamon.com') return 120;
   if (url.pathname.startsWith('/img/')) return 60 * 60 * 24 * 7;
   if (url.hostname === 'sfl.world') return 60;
-  if (url.pathname.startsWith('/community/farms/')) return 45;
   return 180;
 }
 
@@ -25,9 +26,14 @@ export default async function handler(req, res) {
   }
 
   const headers = { Accept: 'application/json', 'User-Agent': 'SFLPro/2.0 (+https://github.com/markoswcs/SuperSFL)' };
-  if (target.hostname === 'api.sunflower-land.com') {
-    const key = process.env.SFL_API_KEY;
-    if (!key) return res.status(500).json({ error: 'Servidor sem SFL_API_KEY configurada.' });
+  const community = target.hostname === 'api.sunflower-land.com';
+  if (community) {
+    // A chave é do jogador: vem do app no header e é repassada como está.
+    const key = String(req.headers['x-api-key'] ?? '').trim();
+    if (!key || key.length > 200) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(401).json({ error: 'Informe sua API Key nos ajustes.' });
+    }
     headers['x-api-key'] = key;
   }
 
@@ -42,7 +48,10 @@ export default async function handler(req, res) {
     const isImage = (upstream.headers.get('content-type') ?? '').startsWith('image/');
     const body = isImage ? Buffer.from(await upstream.arrayBuffer()) : await upstream.text();
     const ttl = cacheSeconds(target);
-    res.setHeader('Cache-Control', upstream.ok ? `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 4}` : 'no-store');
+    // Resposta da Community API depende da chave de quem pediu: nunca vai para o
+    // cache compartilhado da borda, senão um jogador sem chave receberia a foto
+    // guardada da consulta de outro.
+    res.setHeader('Cache-Control', community || !upstream.ok ? 'private, no-store' : `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 4}`);
     res.setHeader('Content-Type', upstream.headers.get('content-type') ?? 'application/json');
     return res.status(upstream.status).send(body);
   } catch (error) {

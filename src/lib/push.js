@@ -23,7 +23,11 @@ async function callServer(body) {
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? t('push.noServer'));
+  if (!res.ok) {
+    const err = new Error(data.error ?? t('push.noServer'));
+    err.kind = data.kind ?? null;
+    throw err;
+  }
   return data;
 }
 
@@ -72,6 +76,15 @@ export const farmPurchases = farmId => callServer({ action: 'purchases', farmId 
 export const farmSales = farmId => callServer({ action: 'sales', farmId }).then(d => d.sales ?? []);
 // Fotos diárias e resumos do dia (lucro e prejuízo).
 export const farmDaily = farmId => callServer({ action: 'daily', farmId }).then(d => d.days ?? []);
+
+/** Guarda a chave da Community API desta fazenda no servidor. Devolve se há chave guardada. */
+export const saveFarmKey = (farmId, apiKey) => callServer({ action: 'saveFarmKey', farmId, api_key: apiKey }).then(d => d.hasKey === true);
+
+/** Só diz se há chave guardada para a fazenda; o valor nunca sai do servidor. */
+export const farmKeyStatus = farmId => callServer({ action: 'farmKeyStatus', farmId }).then(d => d.hasKey === true).catch(() => false);
+
+/** Foto da fazenda pelo servidor (usa a chave guardada da fazenda, ou a do servidor). */
+export const serverFarm = farmId => callServer({ action: 'farm', farmId }).then(d => d.farm ?? null);
 
 export async function sendTest(endpoint) {
   return callServer({ action: 'test', endpoint });
