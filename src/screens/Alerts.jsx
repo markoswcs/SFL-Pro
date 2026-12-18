@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CATEGORIES, CROP_MS, FRUIT_MS, GREENHOUSE_MS, OPT_IN, categoryLabel, extractTimers } from '../../supabase/functions/_shared/farm-timers.js';
+import { CATEGORIES, CROP_MS, FRUIT_MS, GREENHOUSE_MS, OPT_IN, categoryLabel, extractTimers, setAllPrefs } from '../../supabase/functions/_shared/farm-timers.js';
 import { disablePush, enablePush, getSubscription, isIOS, isStandalone, pushSupported, sendTest } from '../lib/push.js';
 import { setSettings } from '../lib/store.js';
 import { useT } from '../i18n.js';
@@ -87,8 +87,8 @@ export default function Alerts({ data, settings }) {
     if (v) delete items[`${cat}:${name}`]; else items[`${cat}:${name}`] = false;
     return { ...p, items };
   });
-  // "Ligar tudo" não liga os avisos do Lucro (a pessoa ativa de propósito); "Desligar tudo" desliga também.
-  const setAll = v => updatePrefs(p => ({ ...p, categories: Object.fromEntries(CATEGORIES.map(c => [c.id, v])), items: v ? {} : p.items, optIn: v ? p.optIn ?? {} : {} }));
+  // "Ligar tudo" religa o Resumo do dia junto (setAllPrefs); estratégia segue opt-in de propósito.
+  const setAll = v => updatePrefs(p => setAllPrefs(p, v));
 
   async function turnOn() {
     setError(null);

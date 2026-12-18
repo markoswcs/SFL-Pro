@@ -79,8 +79,8 @@ export const CATEGORIES = [
 
 export const CATEGORY_BY_ID = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 
-// Avisos da aba Lucro: só chegam se a pessoa ligar de propósito (prefs.optIn), nunca por padrão
-// nem pelo "ligar tudo" dos Alertas.
+// Avisos da aba Lucro: só chegam se a pessoa ligar de propósito (prefs.optIn), nunca por padrão.
+// Exceção: o Resumo do dia religa no "Ligar tudo" dos Alertas (ver setAllPrefs).
 export const OPT_IN = new Set(['sellSignal', 'buySignal', 'calendar', 'dayReport']);
 
 // No mapa = tem coordenadas. O jogo apaga x/y ao remover, mas um item recolocado mantém o removedAt antigo.
@@ -303,6 +303,27 @@ export function isWanted(prefs, category, name) {
   const item = prefs.items?.[`${category}:${name}`];
   if (item !== undefined) return item;
   return prefs.categories?.[category] !== false;
+}
+
+/**
+ * "Ligar tudo" / "Desligar tudo" dos Alertas.
+ * Ligar religa também o Resumo do dia: ele é opt-in, mas quem aperta "Ligar tudo" espera
+ * receber tudo — sem isso, desativar/reativar as notificações matava o resumo em silêncio.
+ * Os avisos de estratégia (vender/comprar/calendário) continuam como estavam: ligá-los sem
+ * a pessoa pedir geraria aviso de preço que ela nunca configurou.
+ */
+export function setAllPrefs(prefs, v) {
+  return {
+    ...prefs,
+    categories: Object.fromEntries(CATEGORIES.map(c => [c.id, v])),
+    items: v ? {} : prefs?.items ?? {},
+    optIn: v ? { ...prefs?.optIn, dayReport: true } : {},
+  };
+}
+
+/** Grupos que pelo menos um aparelho quer receber (para não queimar a tag de quem ninguém quer). */
+export function wantedByAny(groups, prefsList) {
+  return groups.filter(g => (prefsList ?? []).some(prefs => isWanted(prefs, g.category, g.name)));
 }
 
 export function defaultPrefs() {

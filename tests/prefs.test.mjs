@@ -35,3 +35,27 @@ test('filtro descarta lixo nas preferências', () => {
   assert.equal(saved.sellGoal, undefined);
   assert.equal(saved.evil, undefined);
 });
+
+import { setAllPrefs, wantedByAny } from '../supabase/functions/_shared/farm-timers.js';
+
+test('"Ligar tudo" religa o Resumo do dia, sem ligar os avisos de estratégia', () => {
+  const off = setAllPrefs({ categories: {}, items: { 'crops:Wheat': false }, optIn: { sellSignal: true } }, false);
+  assert.deepEqual(off.optIn, {});
+  const on = setAllPrefs(off, true);
+  assert.equal(on.optIn.dayReport, true);
+  assert.equal(on.optIn.sellSignal, undefined);
+  assert.equal(isWanted(on, 'dayReport', 'Day summary'), true);
+  assert.deepEqual(on.items, {});
+});
+
+test('aviso que nenhum aparelho quer não entra na fila de envio (não queima a tag)', () => {
+  const groups = [
+    { category: 'dayReport', name: 'Day summary' },
+    { category: 'crops', name: 'Wheat' },
+  ];
+  const prefs = [{ enabled: true, categories: {}, items: {}, optIn: {} }];
+  assert.deepEqual(wantedByAny(groups, prefs).map(g => g.category), ['crops']);
+  const withReport = [{ ...prefs[0], optIn: { dayReport: true } }];
+  assert.equal(wantedByAny(groups, withReport).length, 2);
+  assert.deepEqual(wantedByAny(groups, []), []);
+});

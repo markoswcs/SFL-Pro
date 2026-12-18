@@ -3,7 +3,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { CATEGORIES, extractTimers, groupTimers } from '../supabase/functions/_shared/farm-timers.js';
 import { itemImage } from '../supabase/functions/_shared/item-image.js';
 import { useGameData, useNow } from './lib/hooks.js';
-import { enablePush, scheduleLocal, syncPrefs } from './lib/push.js';
+import { enablePush, saveFarmKey, scheduleLocal, syncPrefs } from './lib/push.js';
 import { farmLink, SUPPORT } from './lib/farmInfo.js';
 import { setSettings, useSettings } from './lib/store.js';
 import { useT } from './i18n.js';
@@ -129,7 +129,13 @@ function Shell() {
   // Também manda uma vez ao abrir o app, para o servidor nunca ficar com uma versão velha.
   useEffect(() => {
     if (!settings.pushEndpoint) return;
-    const timer = setTimeout(() => syncPrefs(settings.pushEndpoint, settings.prefs).catch(e => console.error('preferências não sincronizaram', e)), 700);
+    const timer = setTimeout(() => {
+      syncPrefs(settings.pushEndpoint, settings.prefs).catch(e => console.error('preferências não sincronizaram', e));
+      // Garante a chave pessoal registrada no servidor (push com app fechado lê a fazenda
+      // com a chave do próprio jogador). Idempotente; cobre quem salvou a chave no aparelho
+      // antes de existir esse registro.
+      if (settings.farmId && settings.apiKey) saveFarmKey(settings.farmId, settings.apiKey).catch(() => {});
+    }, 700);
     return () => clearTimeout(timer);
   }, [prefsKey, settings.pushEndpoint]); // eslint-disable-line react-hooks/exhaustive-deps
 

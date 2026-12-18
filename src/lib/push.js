@@ -62,6 +62,11 @@ export async function enablePush({ farmId, prefs }) {
   }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
   await callServer({ action: 'subscribe', farmId, prefs: withLang(prefs), subscription: sub.toJSON() });
+  // Registra a chave pessoal deste jogador (a que ele digitou no app) para o servidor ler
+  // a fazenda dele com a chave dele, com o app fechado. Sem isso, quem já tinha a chave
+  // salva no aparelho nunca registrava e a leitura caía na chave reserva do servidor.
+  const { apiKey, farmId: savedFarmId } = getSettings();
+  if (apiKey && String(savedFarmId) === String(farmId)) await saveFarmKey(farmId, apiKey).catch(() => {});
   return sub.endpoint;
 }
 

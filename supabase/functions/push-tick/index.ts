@@ -2,7 +2,7 @@
 // 1) Relê em lote as fazendas cuja hora de atualizar chegou e guarda os timers.
 // 2) Envia push para tudo o que ficou pronto, respeitando as preferências de cada aparelho.
 // 3) Fica acordada até a próxima rodada para avisar no segundo exato o que fica pronto nesse meio-tempo.
-import { displayTag, groupTimers, isWanted, notificationText } from '../_shared/farm-timers.js';
+import { displayTag, groupTimers, isWanted, notificationText, wantedByAny } from '../_shared/farm-timers.js';
 import { db, fetchFarms, itemImage, json, sendPush, storeTimers, type Device } from '../_shared/server.ts';
 
 const REFRESH_MS = 60_000; // a mesma fazenda é relida a cada 1 min para pegar o que foi plantado, colhido ou vendido
@@ -129,12 +129,19 @@ async function dispatch(windowMs = WINDOW_MS, farmIds?: number[]) {
     const fresh = groups.filter(g => !done.has(tagOf(g)));
     if (!fresh.length) continue;
 
+    // Só marca como enviado o que pelo menos um aparelho quer receber: aviso que ninguém
+    // quer (ex.: Resumo do dia desligado) não queima a tag da noite — se a pessoa ligar
+    // a categoria depois, ainda recebe dentro da janela.
+    const { data: devices } = await db.from('sflpro_devices').select('id, endpoint, p256dh, auth, prefs').eq('farm_id', farmId);
+    const wanted = wantedByAny(fresh, (devices ?? []).map(d => d.prefs));
+    if (!wanted.length) continue;
+
     // Marca antes de enviar: se duas execuções se cruzarem, só uma ganha a inserção.
     const { data: claimed } = await db.from('sflpro_sent')
-      .upsert(fresh.map(g => ({ farm_id: farmId, tag: tagOf(g) })), { onConflict: 'farm_id,tag', ignoreDuplicates: true })
+      .upsert(wanted.map(g => ({ farm_id: farmId, tag: tagOf(g) })), { onConflict: 'farm_id,tag', ignoreDuplicates: true })
       .select('tag');
     const mine = new Set((claimed ?? []).map(c => c.tag));
-    const toSend = fresh.filter(g => mine.has(tagOf(g)));
+    const toSend = wanted.filter(g => mine.has(tagOf(g)));
     if (!toSend.length) continue;
 
     // O aviso fala do total pronto do item, não só do que ficou pronto agora: um aviso novo de
@@ -162,7 +169,6 @@ async function dispatch(windowMs = WINDOW_MS, farmIds?: number[]) {
     }
     const items = [...byItem.values()];
 
-    const { data: devices } = await db.from('sflpro_devices').select('id, endpoint, p256dh, auth, prefs').eq('farm_id', farmId);
     // Aviso que nenhum aparelho conseguiu receber é desmarcado para a próxima rodada tentar de novo.
     const attempted = new Set<string>();
     const delivered = new Set<string>();
