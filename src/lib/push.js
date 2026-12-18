@@ -60,13 +60,14 @@ export async function enablePush({ farmId, prefs }) {
       sub = null;
     }
   }
+  // Sem chave compartilhada: registra PRIMEIRO a chave pessoal deste jogador (a que ele
+  // digitou no app), porque o servidor só lê a fazenda dele com a chave dele — inclusive
+  // na conferência do subscribe abaixo.
+  const { apiKey, farmId: savedFarmId } = getSettings();
+  if (!apiKey || String(savedFarmId) !== String(farmId)) throw new Error(t('push.noKey'));
+  await saveFarmKey(farmId, apiKey);
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
   await callServer({ action: 'subscribe', farmId, prefs: withLang(prefs), subscription: sub.toJSON() });
-  // Registra a chave pessoal deste jogador (a que ele digitou no app) para o servidor ler
-  // a fazenda dele com a chave dele, com o app fechado. Sem isso, quem já tinha a chave
-  // salva no aparelho nunca registrava e a leitura caía na chave reserva do servidor.
-  const { apiKey, farmId: savedFarmId } = getSettings();
-  if (apiKey && String(savedFarmId) === String(farmId)) await saveFarmKey(farmId, apiKey).catch(() => {});
   return sub.endpoint;
 }
 
@@ -101,7 +102,7 @@ export const saveFarmKey = (farmId, apiKey) => callServer({ action: 'saveFarmKey
 /** Só diz se há chave guardada para a fazenda; o valor nunca sai do servidor. */
 export const farmKeyStatus = farmId => callServer({ action: 'farmKeyStatus', farmId }).then(d => d.hasKey === true).catch(() => false);
 
-/** Foto da fazenda pelo servidor (usa a chave guardada da fazenda, ou a do servidor). */
+/** Foto da fazenda pelo servidor (só com a chave pessoal guardada daquela fazenda). */
 export const serverFarm = farmId => callServer({ action: 'farm', farmId }).then(d => d.farm ?? null);
 
 export async function sendTest(endpoint) {

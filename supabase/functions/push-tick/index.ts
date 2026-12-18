@@ -68,10 +68,20 @@ async function refreshFarms() {
   const ids: number[] = [];
   let failed = 0;
   try {
-    const { farms } = await fetchFarms(due.map(f => Number(f.farm_id)));
+    const { farms, noKey } = await fetchFarms(due.map(f => Number(f.farm_id)));
     for (const row of due) {
       const farm = farms[String(row.farm_id)];
       const now = new Date();
+      if (!farm && noKey.includes(Number(row.farm_id))) {
+        // Sem API Key pessoal cadastrada: o servidor não lê esta fazenda (sem chave
+        // compartilhada). Espera longa, sem contar como falha; ao cadastrar a chave,
+        // o saveFarmKey reagenda a leitura na hora.
+        await db.from('sflpro_farms').update({
+          last_error: 'Sem API Key pessoal cadastrada', fail_count: 0,
+          next_fetch_at: new Date(now.getTime() + 6 * 3600_000).toISOString(),
+        }).eq('farm_id', row.farm_id);
+        continue;
+      }
       if (!farm) {
         // Ficou de fora (não existe ou estourou o tamanho): tenta de novo com espera crescente.
         failed++;

@@ -29,20 +29,19 @@ export class FarmError extends Error {
   constructor(message: string, public kind: string) { super(message); }
 }
 
-// Chave da Community API do dono do app (fallback); lê qualquer fazenda, então o usuário só informa o Farm ID.
-// Cada fazenda pode ter a própria chave guardada em sflpro_farm_keys: ela vale mais que o fallback.
-const API_KEY = Deno.env.get('SFL_API_KEY') ?? '';
-const headersFor = (key?: string | null) => ({
-  'x-api-key': key?.trim() ? key.trim() : API_KEY,
+// Sem chave compartilhada: cada fazenda só é lida com a Community API Key pessoal
+// daquele jogador, guardada em sflpro_farm_keys. Fazenda sem chave própria não é lida.
+const headersFor = (key: string) => ({
+  'x-api-key': key.trim(),
   Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'SFLPro/2.0',
 });
 
-/** Chaves guardadas por fazenda (só a service role lê a tabela). Sem a migração aplicada, volta vazio e tudo usa o fallback. */
+/** Chaves pessoais guardadas por fazenda (só a service role lê a tabela). */
 async function farmKeys(ids: number[]): Promise<Map<number, string>> {
   const map = new Map<number, string>();
   if (!ids.length) return map;
   const { data, error } = await db.from('sflpro_farm_keys').select('farm_id, api_key').in('farm_id', ids);
-  if (error) return map; // tabela ainda sem a migração 20261210: usa o fallback para todas
+  if (error) return map; // sem a tabela, nenhuma fazenda tem chave: nada é lido
   for (const row of data ?? []) {
     const key = String(row.api_key ?? '').trim();
     if (key) map.set(Number(row.farm_id), key);
@@ -52,9 +51,10 @@ async function farmKeys(ids: number[]): Promise<Map<number, string>> {
 
 export async function fetchFarm(farmId: string | number, key?: string | null) {
   const apiKey = key?.trim() ? key.trim() : (await farmKeys([Number(farmId)])).get(Number(farmId));
+  if (!apiKey) throw new FarmError('Cadastre seu Farm ID e sua API Key pessoal nos ajustes e ative as notificações: sem a sua chave, o servidor não lê a sua fazenda.', 'no-key');
   const res = await fetch(`https://api.sunflower-land.com/community/farms/${farmId}`, { headers: headersFor(apiKey), signal: AbortSignal.timeout(15_000) });
   const data = await res.json().catch(() => null);
-  if (res.status === 401 || /api key/i.test(String(data?.error ?? ''))) throw new FarmError('O servidor está sem acesso à API do jogo.', 'server-key');
+  if (res.status === 401 || /api key/i.test(String(data?.error ?? ''))) throw new FarmError('Sua API Key pessoal foi recusada pelo jogo. Confira a chave nos ajustes (precisa de VIP ativo).', 'api-key');
   if (res.status === 404) throw new FarmError('Fazenda não encontrada.', 'not-found');
   if (res.status === 429) throw new FarmError('Limite da API atingido.', 'rate-limit');
   if (!res.ok) throw new FarmError(`API do jogo respondeu ${res.status}.`, 'server');
@@ -263,15 +263,17 @@ async function recordPurchases(farmId: number, farm: any) {
 /**
  * Busca várias fazendas numa chamada (POST /community/getFarms, até 100 ids).
  * Fazendas grandes podem estourar o limite de 5,5 MB da resposta; essas voltam em "skipped".
- * Uma chamada por chave: cada fazenda usa a própria chave guardada, e quem não tem chave
- * cai no grupo do fallback (SFL_API_KEY). Uma chave inválida não derruba as outras:
+ * Uma chamada por chave: cada fazenda usa a própria chave guardada. Quem não tem
+ * chave pessoal cadastrada volta em "noKey" e não é lido. Uma chave inválida não derruba as outras:
  * as fazendas desse grupo voltam como "não retornadas" e tentam de novo com espera crescente.
  */
 export async function fetchFarms(ids: number[]) {
   const keys = await farmKeys(ids);
   const groups = new Map<string, number[]>();
+  const noKey: number[] = [];
   for (const id of ids) {
-    const key = keys.get(Number(id)) ?? '';
+    const key = keys.get(Number(id));
+    if (!key) { noKey.push(Number(id)); continue; }
     groups.set(key, [...(groups.get(key) ?? []), Number(id)]);
   }
   const farms: Record<string, unknown> = {};
@@ -280,7 +282,7 @@ export async function fetchFarms(ids: number[]) {
   for (const [key, groupIds] of groups) {
     try {
       const res = await fetch('https://api.sunflower-land.com/community/getFarms', {
-        method: 'POST', headers: headersFor(key || undefined), body: JSON.stringify({ ids: groupIds }), signal: AbortSignal.timeout(40_000),
+        method: 'POST', headers: headersFor(key), body: JSON.stringify({ ids: groupIds }), signal: AbortSignal.timeout(40_000),
       });
       if (res.status === 429) throw new FarmError('Limite da API atingido.', 'rate-limit');
       if (!res.ok) throw new FarmError(`getFarms respondeu ${res.status}`, 'server');
@@ -292,8 +294,8 @@ export async function fetchFarms(ids: number[]) {
       console.error('getFarms falhou para um grupo', (error as Error).message);
     }
   }
-  if (!Object.keys(farms).length && !skipped.length && firstError) throw firstError;
-  return { farms, skipped };
+  if (!Object.keys(farms).length && !skipped.length && !noKey.length && firstError) throw firstError;
+  return { farms, skipped, noKey };
 }
 
 export type Device = { id: string; farm_id: number; endpoint: string; p256dh: string; auth: string; prefs: Record<string, unknown> };

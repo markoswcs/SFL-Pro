@@ -96,7 +96,7 @@ Deno.serve(async req => {
       }
 
       case 'farm': {
-        // Foto da fazenda para a tela ao vivo: usa a chave guardada da fazenda, ou a do servidor.
+        // Foto da fazenda para a tela ao vivo: só com a chave pessoal guardada daquela fazenda.
         const farmId = Number(String(body.farmId ?? '').replace(/\D/g, ''));
         if (!farmId) return json({ error: 'Informe o Farm ID.' }, 400);
         const cached = farmCache.get(farmId);
@@ -113,7 +113,7 @@ Deno.serve(async req => {
         if (!farmId) return json({ error: 'Informe o Farm ID.' }, 400);
         const key = typeof body.api_key === 'string' ? body.api_key.trim() : '';
         if (!key) {
-          // Chave em branco apaga a guardada: a fazenda volta a usar a chave do servidor.
+          // Chave em branco apaga a guardada: sem chave pessoal, o servidor não lê a fazenda.
           const { error } = await db.from('sflpro_farm_keys').delete().eq('farm_id', farmId);
           if (error) return json({ error: 'Não foi possível remover a chave. Tente de novo.' }, 503);
           return json({ ok: true, hasKey: false });
@@ -125,6 +125,8 @@ Deno.serve(async req => {
         const { error } = await db.from('sflpro_farm_keys')
           .upsert({ farm_id: farmId, api_key: key, updated_at: new Date().toISOString() }, { onConflict: 'farm_id' });
         if (error) return json({ error: 'Não foi possível salvar a chave. Tente de novo.' }, 503);
+        // Chave (re)cadastrada: relê a fazenda já na próxima rodada do relógio.
+        await db.from('sflpro_farms').update({ next_fetch_at: new Date().toISOString(), fail_count: 0 }).eq('farm_id', farmId);
         return json({ ok: true, hasKey: true });
       }
 
@@ -250,7 +252,7 @@ Deno.serve(async req => {
         return json({ error: 'Ação desconhecida' }, 400);
     }
   } catch (error) {
-    if (error instanceof FarmError) return json({ error: error.message, kind: error.kind }, error.kind === 'not-found' ? 404 : 502);
+    if (error instanceof FarmError) return json({ error: error.message, kind: error.kind }, error.kind === 'not-found' ? 404 : error.kind === 'no-key' ? 400 : 502);
     console.error(error);
     return json({ error: 'Erro interno no servidor de notificações.' }, 500);
   }

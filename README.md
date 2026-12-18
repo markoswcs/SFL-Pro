@@ -48,7 +48,7 @@ Testes das regras de tempo: `npm test`.
 ### Supabase (notificações)
 
 1. **Banco:** abra o **SQL Editor** do projeto, cole todo o arquivo `supabase/migrations/20261023000000_sflpro_push_v2.sql` e rode. Ele apaga as tabelas antigas, cria as novas e agenda o cron. Depois cole e rode também `supabase/migrations/20261026000000_sflpro_push_v3.sql` (colunas de quantidade e dados extras, cron a cada 10 segundos). Os dois podem rodar de novo sem problema.
-2. **Segredos das funções:** em **Edge Functions → Secrets**, crie `SFL_API_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` (`mailto:seu@email`). Os valores VAPID estão em `supabase/.env`, que fica só no seu computador.
+2. **Segredos das funções:** em **Edge Functions → Secrets**, crie `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` (`mailto:seu@email`). Os valores VAPID estão em `supabase/.env`, que fica só no seu computador. Não existe chave compartilhada do jogo: cada jogador cadastra a própria Community API Key no app, e o servidor só lê cada fazenda com a chave dela.
 3. **Funções:** o workflow `.github/workflows/deploy-functions.yml` publica `push-api` e `push-tick` a cada push na `main` que mexa em `supabase/functions`. Ele precisa do segredo `SUPABASE_ACCESS_TOKEN` no GitHub (**Settings → Secrets and variables → Actions**).
 
 Para gerar um par VAPID novo: `npx web-push generate-vapid-keys`. A chave pública também vai em `src/config.js` (ou `VITE_VAPID_PUBLIC_KEY`).
