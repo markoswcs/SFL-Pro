@@ -5,9 +5,9 @@ import { itemImage } from '../supabase/functions/_shared/item-image.js';
 import { useGameData, useNow } from './lib/hooks.js';
 import { enablePush, saveFarmKey, scheduleLocal, syncPrefs } from './lib/push.js';
 import { farmLink, SUPPORT } from './lib/farmInfo.js';
-import { setSettings, useSettings } from './lib/store.js';
+import { endDemo, setSettings, startDemo, useSettings } from './lib/store.js';
 import { useT } from './i18n.js';
-import { copyText, Icon, ItemImg, Sheet, ToastProvider, useToast } from './ui.jsx';
+import { copyText, Icon, ItemImg, Notice, Sheet, ToastProvider, useToast } from './ui.jsx';
 import Farm from './screens/Farm.jsx';
 import Market from './screens/Market.jsx';
 import Alerts from './screens/Alerts.jsx';
@@ -83,6 +83,7 @@ function Welcome({ settings }) {
         <li>{t('onboard.s2')}</li>
         <li>{t('onboard.s3')}</li>
       </ol>
+      <button className="btn btn-ghost btn-block" onClick={startDemo}><ItemImg name="Sunflower" size={22} /> {t('onboard.demo')}</button>
       <div className="card"><CredentialsForm settings={settings} compact /></div>
       <button className="link-btn" onClick={() => setSettings({ lang: null })}>🌐 {settings.lang === 'en' ? 'Português' : 'English'}</button>
     </div>
@@ -120,7 +121,7 @@ function Shell() {
   const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('tab') ?? HOME[game]);
   const [update, setUpdate] = useState(null);
   const [support, setSupport] = useState(false);
-  const data = useGameData({ farmId: settings.farmId });
+  const data = useGameData({ farmId: settings.farmId, demo: settings.demo });
   const now = useNow(15_000);
 
   // Envia as preferências ao servidor um instante depois da última mudança, venha de qual tela vier
@@ -128,7 +129,7 @@ function Shell() {
   const prefsKey = JSON.stringify(settings.prefs);
   // Também manda uma vez ao abrir o app, para o servidor nunca ficar com uma versão velha.
   useEffect(() => {
-    if (!settings.pushEndpoint) return;
+    if (!settings.pushEndpoint || settings.demo) return;
     const timer = setTimeout(() => {
       syncPrefs(settings.pushEndpoint, settings.prefs).catch(e => console.error('preferências não sincronizaram', e));
       // Garante a chave pessoal registrada no servidor (push com app fechado lê a fazenda
@@ -171,15 +172,15 @@ function Shell() {
     navigator.serviceWorker.ready.then(reg => reg.active?.postMessage({ type: 'WARM_ICONS', urls: iconKey.split('|').map(itemImage) })).catch(() => {});
   }, [iconKey]);
   useEffect(() => {
-    if (!settings.localAlerts || settings.pushEndpoint) return undefined;
+    if (!settings.localAlerts || settings.pushEndpoint || settings.demo) return undefined;
     return scheduleLocal(timers, settings.prefs, { sound: settings.sound, lang: settings.lang });
-  }, [timers, settings.prefs, settings.localAlerts, settings.sound, settings.lang, settings.pushEndpoint]);
+  }, [timers, settings.prefs, settings.localAlerts, settings.sound, settings.lang, settings.pushEndpoint, settings.demo]);
 
   const readyCount = useMemo(() => groupTimers(timers).filter(g => g.readyAt <= now && g.category !== 'sales' && g.category !== 'floatingIsland').reduce((n, g) => n + g.count, 0), [timers, now]);
   useEffect(() => {
     document.title = readyCount ? `(${readyCount}) SFL Pro` : 'SFL Pro — Sunflower Land';
-    navigator.setAppBadge?.(readyCount || undefined)?.catch?.(() => {});
-  }, [readyCount]);
+    if (!settings.demo) navigator.setAppBadge?.(readyCount || undefined)?.catch?.(() => {});
+  }, [readyCount, settings.demo]);
 
   const go = id => {
     setTab(id);
@@ -193,7 +194,7 @@ function Shell() {
   };
   // O Yakkamon não precisa de Farm ID; só o idioma. O SFL Pro entra com Farm ID
   // + chave pessoal da Community API (cada jogador usa a própria chave).
-  const needsSetup = !settings.lang || (game === 'sfl' && (!settings.farmId || !settings.apiKey));
+  const needsSetup = !settings.lang || (game === 'sfl' && !settings.demo && (!settings.farmId || !settings.apiKey));
   const tabs = TABS[game];
   // Tour de boas-vindas: aparece uma vez, depois que a fazenda carrega.
   const showTour = !needsSetup && !settings.tourDone && !!data.farm;
@@ -207,7 +208,7 @@ function Shell() {
         {settings.lang && <GameSwitch game={game} onChange={switchGame} />}
         <span className="spacer" />
         {!needsSetup && game === 'sfl' && (
-          <span className={`sync-dot ${data.error ? 'err' : ''}`} title={data.error ? t('top.error') : t('top.live')}><i /> <span>{data.error ? t('top.error') : data.updatedAt ? t('top.live') : '…'}</span></span>
+          <span className={`sync-dot ${data.error ? 'err' : ''}`} title={data.error ? t('top.error') : t('top.live')}><i /> <span>{data.error ? t('top.error') : settings.demo ? t('top.demo') : data.updatedAt ? t('top.live') : '…'}</span></span>
         )}
         <button className="support-btn" onClick={() => setSupport(true)}><Icon name="heart" /> <span>{t('top.support')}</span></button>
         {!needsSetup && game === 'sfl' && (
@@ -236,6 +237,9 @@ function Shell() {
       <main>
         {needsSetup ? <Welcome settings={settings} /> : (
           <>
+            {settings.demo && game === 'sfl' && (
+              <div style={{ marginBottom: 12 }}><Notice>{t('demo.notice')}{' '}<button className="link-btn" onClick={() => { endDemo(); go('farm'); }}>{t('demo.useMine')}</button></Notice></div>
+            )}
             {current === 'farm' && <Farm data={data} settings={settings} onOpenSettings={() => go('settings')} />}
             {current === 'market' && <Market data={data} settings={settings} />}
             {current === 'alerts' && <Alerts data={data} settings={settings} />}

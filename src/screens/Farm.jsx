@@ -189,11 +189,11 @@ function Profile({ farm, land, farmId }) {
           {vip.active && <span className="tag vip">VIP</span>}
           {island && <span className="tag">{t('farm.island', { name: island })}</span>}
         </div>
-        <div className="profile-actions">
+        {farmId && <div className="profile-actions">
           <button className="mini-btn" onClick={() => copy(farmId)}><Icon name="copy" /> #{farmId}</button>
           <button className="mini-btn" onClick={() => copy(farmLink(farmId))}><Icon name="link" /> {t('farm.copyLink')}</button>
           <a className="mini-btn" href={farmLink(farmId)} target="_blank" rel="noreferrer"><Icon name="external" /> {t('farm.visit')}</a>
-        </div>
+        </div>}
       </div>
     </div>
   );
@@ -457,7 +457,7 @@ export default function Farm({ data, settings, onOpenSettings }) {
   return (
     <div className="screen">
       <div className="hero">
-        <Profile farm={farm} land={land} farmId={settings.farmId} />
+        <Profile farm={farm} land={land} farmId={settings.demo ? '' : settings.farmId} />
         <Balances farm={farm} land={land} exchange={exchange} currency={settings.currency} onOpen={setSheet} />
       </div>
 

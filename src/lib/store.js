@@ -20,13 +20,14 @@ const DEFAULTS = {
   txEdits: {}, // correções em ofertas aceitas (vêm do jogo, não da pessoa)
   txHidden: {},
   tourDone: false,
+  demo: false, // fazenda de exemplo: nada do que se mexe nela é guardado
   strategy: null, // { start, balance }: desde quando a aba Lucro conta o resultado
 };
 
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { ...DEFAULTS, ...saved, prefs: { ...DEFAULTS.prefs, ...saved.prefs, categories: { ...DEFAULTS.prefs.categories, ...saved.prefs?.categories } } };
+    return { ...DEFAULTS, ...saved, demo: false, prefs: { ...DEFAULTS.prefs, ...saved.prefs, categories: { ...DEFAULTS.prefs.categories, ...saved.prefs?.categories } } };
   } catch {
     return { ...DEFAULTS };
   }
@@ -41,7 +42,18 @@ export function getSettings() {
 
 export function setSettings(patch) {
   state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* modo privado */ }
+  if (!state.demo) try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* modo privado */ }
+  listeners.forEach(l => l());
+}
+
+/** Abre o app com a fazenda de exemplo, sem tocar no que está salvo no aparelho. */
+export function startDemo() {
+  setSettings({ demo: true, tourDone: true, game: 'sfl' });
+}
+
+/** Sai do exemplo e volta ao que estava salvo. */
+export function endDemo() {
+  state = load();
   listeners.forEach(l => l());
 }
 

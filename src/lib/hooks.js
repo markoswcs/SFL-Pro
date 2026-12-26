@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { loadDemoFarm } from './demo.js';
+import { t } from '../i18n.js';
 import { FARM_REFRESH_MS } from '../config.js';
 
 export function useNow(intervalMs = 1000) {
@@ -12,20 +14,26 @@ export function useNow(intervalMs = 1000) {
 }
 
 /** Carrega fazenda, resumo público, preços e câmbio, com atualização periódica. */
-export function useGameData({ farmId, apiKey }) {
+export function useGameData({ farmId, apiKey, demo = false }) {
   const [state, setState] = useState({ farm: null, land: null, prices: null, exchange: null, error: null, loading: true, updatedAt: null });
   const busy = useRef(false);
+  const source = demo ? 'demo' : farmId;
+  const live = useRef(source);
+  live.current = source;
 
   const refresh = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
     setState(s => ({ ...s, loading: true }));
     const [farm, land, prices, exchange] = await Promise.allSettled([
-      farmId ? api.farm(farmId) : Promise.resolve(null),
-      farmId ? api.land(farmId) : Promise.resolve(null),
+      demo ? loadDemoFarm(t('top.demo')) : farmId ? api.farm(farmId) : Promise.resolve(null),
+      farmId && !demo ? api.land(farmId) : Promise.resolve(null),
       api.prices(),
       api.exchange(),
     ]);
+    busy.current = false;
+    // Entrou ou saiu do exemplo no meio da busca: esta resposta é da outra fazenda.
+    if (live.current !== source) { refreshRef.current?.(); return; }
     setState(s => ({
       farm: farm.status === 'fulfilled' ? farm.value : s.farm,
       land: land.status === 'fulfilled' ? land.value : s.land,
@@ -35,8 +43,12 @@ export function useGameData({ farmId, apiKey }) {
       loading: false,
       updatedAt: Date.now(),
     }));
-    busy.current = false;
-  }, [farmId, apiKey]);
+  }, [farmId, apiKey, demo, source]);
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+
+  // Nunca mostra a fazenda anterior enquanto a nova carrega.
+  useEffect(() => { setState(s => ({ ...s, farm: null, land: null, error: null })); }, [source]);
 
   useEffect(() => {
     refresh();

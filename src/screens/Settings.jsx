@@ -107,7 +107,7 @@ export default function Settings({ settings, install }) {
     <div className="screen">
       <div className="section-head" style={{ marginTop: 6 }}><h2>{t('settings.title')}</h2></div>
 
-      <div className="card"><CredentialsForm settings={settings} /></div>
+      {!settings.demo && <div className="card"><CredentialsForm settings={settings} /></div>}
 
       <div className="section">
         <div className="section-head"><h2>{t('settings.prefs')}</h2></div>
