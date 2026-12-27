@@ -2,7 +2,7 @@
 // que não devem atrasar a abertura do app para quem joga Sunflower Land.
 import { useMemo, useState } from 'react';
 import data from '../data/yakkamon.json';
-import { bestTeam, CLASSES, goodSkills, MAX_LEVEL, MON, MONS, rankAgainst, resists, SKILL, statsAt, strongAgainst, typeMult, TYPES, verdict, weakAgainst, weakTo } from '../lib/yakkaBattle.js';
+import { bestTeam, CLASSES, findBattles, goodSkills, GYM_MONS, MAX_LEVEL, MON, MONS, rankAgainst, resists, SKILL, statsAt, strongAgainst, typeMult, TYPES, verdict, weakAgainst, weakTo } from '../lib/yakkaBattle.js';
 import { ARCH, EXPANSIONS, GROUP, GUIDE_DATE, JOBS, MOOD, nextContest, NOT_WILD, RARITY, REACH, RECIPES, RESOURCE, SOURCES, STATION, STATUS, survivalEnd, TOPICS, TYPE, typeParts, WHEN, xmasToday, ZONE } from '../lib/yakkaGuide.js';
 import { findMon, plain, readIntent, search } from '../lib/yakkaSearch.js';
 import { GENESIS, YAKKA_LINKS } from '../lib/yakkamon.js';
@@ -15,7 +15,9 @@ const MAX_FOES = 6;
 // Quem não se captura no jogo hoje (lendários e os que só vêm em Genesis) fica fora das sugestões, a não ser que a pessoa peça.
 const SPECIAL = new Set(MONS.filter(m => !m.catch).map(m => m.id));
 // O que está montado em Lutas sobrevive à troca de aba (e é preenchido pela busca do Guia).
-const board = { foes: [], level: 20, tab: 'rival', special: false, mine: false, q: '' };
+// `at` é a luta de ginásio escolhida ({ gym, i }); `how`, `seen`, `zone` e `floor` são os passos de "Ache a sua luta".
+const board = { foes: [], at: null, how: 'foes', seen: [], zone: null, floor: null, level: 20, tab: 'rival', special: false, mine: false, q: '' };
+const pickBattle = (gym, i) => Object.assign(board, { foes: gym.battles[i].foes.map(f => ({ id: f.id, lv: f.lv, arch: f.arch, tier: f.tier, stats: f.stats })), at: { gym, i }, tab: 'rival' });
 
 const useLang = () => {
   const t = useT();
@@ -86,7 +88,8 @@ function Fold({ title, sub, children, open }) {
 }
 // Ids provisórios do jogo podem mudar quando os dados são refeitos: ignora os que não existem mais.
 const ownedOf = settings => (settings.yakkaOwned ?? []).filter(id => MON[id]);
-const toggleOwned = id => setSettings(s => { const own = s.yakkaOwned ?? []; return { yakkaOwned: own.includes(id) ? own.filter(x => x !== id) : [...own, id] }; });
+const toggleOwned = id => setSettings(s => { const own = s.yakkaOwned ?? []; return { yakkaOwned: own.includes(id) ? own.filter(x => x !== id) : [...own, id], yakkaSkip: (s.yakkaSkip ?? []).filter(x => x !== id) }; });
+const skip = id => setSettings(s => ({ yakkaSkip: [...new Set([...(s.yakkaSkip ?? []), id])] }));
 const setMine = (id, patch) => setSettings(s => ({ yakkaMine: { ...s.yakkaMine, [id]: { ...s.yakkaMine?.[id], ...patch } } }));
 const match = q => MONS.filter(m => { const p = plain(q.trim()); return !p || plain(m.name).includes(p) || m.id === findMon(p); });
 
@@ -160,18 +163,123 @@ function Pool({ level, setLevel, special, setSpecial, mine, setMine, owned }) {
   );
 }
 
-function GymPicker({ onPick, onClose }) {
+/* ---------- achar a luta ---------- */
+const PLACES = ['farm', 'clover', 'bramble', 'mistmere'];
+const gymsOf = zone => data.gyms.filter(g => g.group === zone);
+/** "Pântano Brumoso · Andar 6" ou "Ginásio do Rocko". */
+const gymTitle = (g, l) => `${g.group === 'farm' ? '' : `${l(ZONE[g.group])} · `}${l(g.n).split(' · ')[0]}`;
+
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+const toTop = () => window.scrollTo({ top: 0, behavior: calm() });
+/** Leva a tela até o próximo passo, depois que ele aparece. */
+const toStep = id => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: calm(), block: 'start' }), 40);
+
+/** Rivais lado a lado com o nível, como aparecem na luta. */
+function FoeLine({ foes, size = 46 }) {
+  const { t } = useLang();
+  return <span className="yk-foes">{foes.map((f, i) => <span key={i}><Mon id={f.id} size={size} /><i title={t('yk.level')}>{f.lv}</i></span>)}</span>;
+}
+function BattleCard({ gym, i, title, onPick }) {
   const { t, l } = useLang();
-  const [group, setGroup] = useState('farm');
+  const n = gym.battles.length;
   return (
-    <Sheet open onClose={onClose} title={t('yk.pickGym')}>
-      <div className="chip-row">{['farm', 'clover', 'bramble', 'mistmere'].map(g => <button key={g} className="chip" aria-pressed={group === g} onClick={() => setGroup(g)}>{l(ZONE[g])}</button>)}</div>
-      <div style={{ marginTop: 12 }}>
-        {data.gyms.filter(g => g.group === group).map(g => (
-          <Fold key={g.id} title={l(g.n)} sub={t('yk.battlesN', { n: g.battles.length })}><GymBattles gym={g} onPick={onPick} /></Fold>
-        ))}
-      </div>
-    </Sheet>
+    <button className="yk-fight" onClick={() => onPick(gym, i)}>
+      <FoeLine foes={gym.battles[i].foes} />
+      <span className="grow"><b>{title ?? gymTitle(gym, l)}</b>{n > 1 && !title && <small>{t('yk.fightOf', { n: i + 1, total: n })}</small>}</span>
+      <Icon name="chevron" width="18" height="18" />
+    </button>
+  );
+}
+
+/** Pelos rivais: tocar em quem está do outro lado já mostra as lutas possíveis. */
+function FindByFoes({ put, onPick }) {
+  const { t } = useLang();
+  const [q, setQ] = useState('');
+  const [every, setEvery] = useState(false);
+  const { seen, level } = board;
+  const found = useMemo(() => findBattles(seen), [seen]);
+  // Só quem ainda pode estar na mesma luta: a grade encolhe a cada toque.
+  const next = useMemo(() => (seen.length ? GYM_MONS.filter(id => findBattles([...seen, id]).length) : GYM_MONS), [seen]);
+  const list = q.trim() ? match(q).map(m => m.id) : every ? MONS.map(m => m.id) : next;
+  const add = id => { put({ seen: [...seen, id] }); setQ(''); setEvery(false); toTop(); };
+  const full = seen.length >= 3;
+  return (
+    <>
+      <p className="yk-step"><i>1</i>{t('yk.stepFoes')}</p>
+      <div className="yk-spots">{[0, 1, 2].map(k => (seen[k]
+        ? <button key={k} aria-label={t('yk.removeFoe', { n: MON[seen[k]].name })} onClick={() => put({ seen: seen.filter((_, x) => x !== k) })}><Mon id={seen[k]} size={58} /><b>{MON[seen[k]].name}</b><Icon name="x" width="14" height="14" /></button>
+        : <span key={k} className={k === seen.length ? 'now' : ''} aria-hidden="true">{k === seen.length ? '?' : ''}</span>))}</div>
+      {!full && (
+        <>
+          <SearchBox value={q} onChange={setQ} placeholder={t(seen.length ? 'yk.whoElse' : 'yk.searchFoe')} onEnter={() => q.trim() && list[0] && add(list[0])} />
+          <div className="yk-pick" style={{ marginTop: 10 }}>
+            {list.map(id => <button key={id} onClick={() => add(id)}><Mon id={id} size={52} /><span>{MON[id].name}</span></button>)}
+            {q.trim() && !list.length && <p className="hint">{t('yk.noMon')}</p>}
+          </div>
+          {!q.trim() && !every && <button className="link-btn yk-more" onClick={() => setEvery(true)}>{t('yk.notHere')}</button>}
+        </>
+      )}
+      {seen.length > 0 && (
+        <div aria-live="polite">
+          <p className="yk-step"><i>2</i>{t(found.length ? 'yk.stepWhich' : 'yk.noFight')}</p>
+          {found.length > 0 && <p className="hint yk-tip">{t('yk.byLevel')}</p>}
+          <div className="yk-fights">{found.map(f => <BattleCard key={f.gym.id + f.i} gym={f.gym} i={f.i} onPick={onPick} />)}</div>
+          <button className={`btn btn-block ${found.length ? 'btn-ghost' : 'btn-sun'}`} style={{ marginTop: 10 }} onClick={() => { put({ foes: seen.map(id => ({ id, lv: level })), at: null }); window.scrollTo({ top: 0 }); }}>{t(found.length ? 'yk.noneOfThese' : 'yk.useThese')}</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Pelo lugar: região, andar e luta, um passo de cada vez. */
+function FindByPlace({ put, onPick }) {
+  const { t, lang, l } = useLang();
+  const { zone, floor } = board;
+  const gyms = zone ? gymsOf(zone) : [];
+  const gym = gyms.find(g => g.id === floor);
+  return (
+    <>
+      <p className="yk-step"><i>1</i>{t('yk.stepWhere')}</p>
+      <div className="yk-places">{PLACES.map(z => {
+        const all = gymsOf(z).flatMap(g => g.battles.flatMap(b => b.foes));
+        const lv = all.map(f => f.lv);
+        return (
+          <button key={z} aria-pressed={zone === z} onClick={() => { put({ zone: z, floor: null }); toStep('yk-step-2'); }}>
+            <span className="yk-foes">{[...new Set(all.map(f => f.id))].slice(-3).map(id => <Mon key={id} id={id} size={34} />)}</span>
+            <b>{l(ZONE[z])}</b>{z === 'mistmere' && lang === 'pt' && <small>Ginásio do pântano enevoado</small>}
+            <small>{t('yk.foesLv', { a: Math.min(...lv), b: Math.max(...lv) })}</small>
+          </button>
+        );
+      })}</div>
+      {zone && (
+        <>
+          <p className="yk-step" id="yk-step-2"><i>2</i>{t(zone === 'farm' ? 'yk.stepGym' : 'yk.stepFloor')}</p>
+          <div className={zone === 'farm' ? 'yk-gyms' : 'yk-floors'}>{gyms.map((g, k) => (
+            <button key={g.id} aria-pressed={floor === g.id} aria-label={l(g.n)} onClick={() => { put({ floor: g.id }); toStep('yk-step-3'); }}>
+              {zone === 'farm' ? <><b>{l(g.n).split(' · ')[0]}</b><small>{l(g.n).split(' · ')[1]}</small></> : <><b>{k + 1}</b>{g.battles.length > 1 && <small>{t('yk.boss')}</small>}</>}
+            </button>
+          ))}</div>
+        </>
+      )}
+      {gym && (
+        <>
+          <p className="yk-step" id="yk-step-3"><i>3</i>{t('yk.stepFight')}</p>
+          <div className="yk-fights">{gym.battles.map((b, i) => <BattleCard key={i} gym={gym} i={i} onPick={onPick} title={gym.battles.length === 1 ? t('yk.onlyFight') : t('yk.fightN', { n: i + 1 })} />)}</div>
+        </>
+      )}
+    </>
+  );
+}
+function FindBattle({ put }) {
+  const { t } = useLang();
+  const onPick = (gym, i) => { pickBattle(gym, i); put({}); window.scrollTo({ top: 0 }); };
+  const Way = board.how === 'place' ? FindByPlace : FindByFoes;
+  return (
+    <>
+      <h2 className="yk-find">{t('yk.find')}</h2>
+      <div className="yk-ways">{['foes', 'place'].map(k => <button key={k} aria-pressed={board.how === k} onClick={() => put({ how: k })}><b>{t(`yk.how.${k}`)}</b><small>{t(`yk.howSub.${k}`)}</small></button>)}</div>
+      <Way put={put} onPick={onPick} />
+    </>
   );
 }
 function GymBattles({ gym, onPick }) {
@@ -183,7 +291,7 @@ function GymBattles({ gym, onPick }) {
         <small> · {b.coins} {t('yk.coins')} · {b.xp} XP</small>
         <ul>{b.foes.map((f, k) => <li key={k}><Mon id={f.id} size={30} /><span><b>{MON[f.id].name}</b> {t('yk.lv')} {f.lv}{f.arch ? ` · ${l(ARCH[f.arch])}` : ''}{f.reserve ? ` · ${t('yk.reserve')}` : ''}<small>{f.skills.map(s => l(SKILL[s]?.n)).filter(Boolean).join(', ')}</small></span></li>)}</ul>
       </div>
-      <button className="btn btn-sun btn-sm" onClick={() => onPick(b.foes, `${gym.group === 'farm' ? '' : `${l(ZONE[gym.group])} · `}${l(gym.n)}${gym.battles.length > 1 ? ` · ${i + 1}/${gym.battles.length}` : ''}`)}>{t('yk.useBattle')}</button>
+      <button className="btn btn-sun btn-sm" onClick={() => onPick(gym, i)}>{t('yk.useBattle')}</button>
     </div>
   ));
 }
@@ -193,15 +301,15 @@ export function YakkaBattle({ settings, go }) {
   const [, redraw] = useState(0);
   const put = patch => { Object.assign(board, patch); redraw(n => n + 1); };
   const [q, setQ] = useState('');
-  const [gyms, setGyms] = useState(false);
   const [open, setOpen] = useState(null);
   const [all, setAll] = useState(false);
   const [editing, setEditing] = useState(false);
-  const { foes, level, special, mine } = board;
+  const { foes, at, level, special, mine } = board;
   const owned = ownedOf(settings);
   const mineInfo = mine ? settings.yakkaMine ?? {} : undefined;
-  const add = id => { if (foes.length < MAX_FOES) put({ foes: [...foes, { id, lv: level }], from: null }); setQ(''); };
-  const ids = useMemo(() => MONS.map(m => m.id).filter(id => (mine ? owned.includes(id) : special || !SPECIAL.has(id))), [mine, special, owned]);
+  const add = id => { if (foes.length < MAX_FOES) put({ foes: [...foes, { id, lv: level }], at: null }); setQ(''); };
+  const out = (settings.yakkaSkip ?? []).filter(id => MON[id] && !owned.includes(id));
+  const ids = useMemo(() => MONS.map(m => m.id).filter(id => (mine ? owned.includes(id) : !out.includes(id) && (special || !SPECIAL.has(id)))), [mine, special, settings.yakkaOwned, settings.yakkaSkip]);
   const rank = useMemo(() => (foes.length && ids.length ? rankAgainst(foes, { level, ids, mine: mineInfo }) : []), [foes, level, ids, mineInfo]);
   const team = useMemo(() => (foes.length > 1 && ids.length ? bestTeam(foes, { level, ids, mine: mineInfo }) : null), [foes, level, ids, mineInfo]);
   const found = match(q);
@@ -214,29 +322,26 @@ export function YakkaBattle({ settings, go }) {
       </div>
       {board.tab === 'types' ? <TypeChart /> : (
         <>
-          <div className="section-head" style={{ marginTop: 18 }}><h2>{t('yk.whoFoe')}</h2>{foes.length > 0 && <><span className="spacer" /><button className="link-btn" onClick={() => put({ foes: [], from: null })}>{t('yk.clear')}</button></>}</div>
-          {board.from && foes.length > 0 && <p className="hint" style={{ margin: '-6px 2px 10px' }}>{board.from}</p>}
-          {foes.length > 0 && (
-            <div className="list" style={{ marginBottom: 10 }}>
-              {foes.map((f, i) => (
-                <div className="list-row" key={i}>
-                  <Mon id={f.id} />
-                  <button className="grow yk-plain" onClick={() => setOpen(f.id)}><span className="title">{MON[f.id].name} <TypeTag id={MON[f.id].type} /></span>{f.arch && <span className="sub">{l(ARCH[f.arch])}</span>}</button>
-                  <span className="muted">{t('yk.lv')}</span>
-                  <LevelSelect label={t('yk.foeLevel', { n: MON[f.id].name })} value={f.lv} onChange={lv => put({ foes: foes.map((x, k) => (k === i ? { ...x, lv, stats: undefined } : x)) })} />
-                  <button className="icon-btn" aria-label={t('yk.removeFoe', { n: MON[f.id].name })} onClick={() => put({ foes: foes.filter((_, k) => k !== i), from: null })}><Icon name="x" /></button>
-                </div>
-              ))}
+          {!foes.length ? <FindBattle put={put} /> : (
+            <div className="card yk-chosen">
+              <div className="row"><span className="grow"><small>{t('yk.yourFight')}</small><b>{at ? gymTitle(at.gym, l) : t('yk.freeFight')}</b>{at?.gym.battles.length > 1 && <small>{t('yk.fightOf', { n: at.i + 1, total: at.gym.battles.length })}</small>}</span><button className="btn btn-ghost btn-sm" onClick={() => { put({ foes: [], at: null, seen: [] }); window.scrollTo({ top: 0 }); }}>{t('yk.change')}</button></div>
+              <div className="yk-slots">{foes.map((f, i) => <button key={i} onClick={() => setOpen(f.id)}><Mon id={f.id} size={56} /><b>{MON[f.id].name}</b><TypeTag id={MON[f.id].type} /><small>{t('yk.lv')} {f.lv}</small></button>)}</div>
+              {at && at.i + 1 < at.gym.battles.length && <button className="btn btn-ghost btn-block" onClick={() => { pickBattle(at.gym, at.i + 1); put({}); }}>{t('yk.nextFight', { n: at.i + 2 })}</button>}
+              <details className="yk-tune" open={!at} key={at ? 'gym' : 'free'}>
+                <summary>{t('yk.tune')}<Icon name="chevron" width="16" height="16" /></summary>
+                {foes.map((f, i) => (
+                  <div className="row" key={i}>
+                    <Mon id={f.id} size={34} /><b className="grow">{MON[f.id].name}</b>
+                    <span className="muted">{t('yk.lv')}</span>
+                    <LevelSelect label={t('yk.foeLevel', { n: MON[f.id].name })} value={f.lv} onChange={lv => put({ foes: foes.map((x, k) => (k === i ? { ...x, lv, stats: undefined } : x)) })} />
+                    <button className="icon-btn" aria-label={t('yk.removeFoe', { n: MON[f.id].name })} onClick={() => put({ foes: foes.filter((_, k) => k !== i), at: null })}><Icon name="x" /></button>
+                  </div>
+                ))}
+                {foes.length < MAX_FOES && <SearchBox value={q} onChange={setQ} placeholder={t('yk.addFoe')} onEnter={() => q.trim() && found[0] && add(found[0].id)} />}
+                {q.trim() && <div className="yk-pick" style={{ marginTop: 10 }}>{found.map(m => <button key={m.id} onClick={() => add(m.id)}><Mon id={m.id} size={52} /><span>{m.name}</span></button>)}{!found.length && <p className="hint">{t('yk.noMon')}</p>}</div>}
+              </details>
             </div>
           )}
-          {foes.length < MAX_FOES && <SearchBox value={q} onChange={setQ} placeholder={t(foes.length ? 'yk.addFoe' : 'yk.searchFoe')} onEnter={() => q.trim() && found[0] && add(found[0].id)} />}
-          {(q.trim() || !foes.length) && (
-            <div className="yk-pick" style={{ marginTop: 10 }}>
-              {found.map(m => <button key={m.id} onClick={() => add(m.id)}><Mon id={m.id} size={52} /><span>{m.name}</span></button>)}
-              {!found.length && <p className="hint">{t('yk.noMon')}</p>}
-            </div>
-          )}
-          <button className="btn btn-ghost btn-block" style={{ marginTop: 10 }} onClick={() => setGyms(true)}>{t('yk.pickGym')}</button>
 
           {foes.length > 0 && (
             <div className="section">
@@ -246,10 +351,19 @@ export function YakkaBattle({ settings, go }) {
               {mine && ids.length > 0 && <button className="btn btn-ghost btn-block" style={{ marginTop: 10 }} onClick={() => setEditing(true)}>{t('yk.editMine')}</button>}
               {team && (
                 <div className="card yk-team">
-                  <div className="yk-slots">{team.ids.map((id, i) => <button key={i} onClick={() => setOpen(id)}><small>{t(`yk.slot.${i}`)}</small><Mon id={id} size={60} /><b>{MON[id].name}</b></button>)}</div>
+                  <div className="yk-slots">{team.ids.map((id, i) => (
+                    <div key={i}>
+                      <button onClick={() => setOpen(id)}><small>{t(`yk.slot.${i}`)}</small><Mon id={id} size={60} /><b>{MON[id].name}</b></button>
+                      {owned.includes(id) ? <span className="yk-has leaf"><Icon name="check" width="14" height="14" /> {t('yk.isMine')}</span> : (
+                        <span className="yk-have"><button className="chip" onClick={() => toggleOwned(id)} aria-label={t('yk.haveN', { n: MON[id].name })}>{t('yk.have')}</button><button className="chip" onClick={() => skip(id)} aria-label={t('yk.haveNotN', { n: MON[id].name })}>{t('yk.haveNot')}</button></span>
+                      )}
+                    </div>
+                  ))}</div>
                   <p><b className={verdict(team.margin) === 'win' ? 'leaf' : verdict(team.margin) === 'lose' ? 'ember' : 'sun'}>{t(`yk.team.${verdict(team.margin)}`)}</b> <span className="dim">{team.mine > 0 ? t('yk.teamLeft', { n: Math.round(team.mine * 100) }) : t('yk.foeLeft', { n: Math.round(team.theirs * 100) })}</span></p>
                 </div>
               )}
+              {!mine && team && team.ids.some(id => !owned.includes(id)) && <p className="hint yk-swap">{t('yk.swapHint')}</p>}
+              {!mine && out.length > 0 && <p className="hint yk-swap">{t('yk.hidden', { n: out.map(id => MON[id].name).join(', ') })} <button className="link-btn" onClick={() => setSettings({ yakkaSkip: [] })}>{t('yk.unhide')}</button></p>}
               {rank.length > 0 && (
                 <>
                   {foes.length > 1 && <h3 className="sheet-sub">{t('yk.oneByOne')}</h3>}
@@ -263,8 +377,7 @@ export function YakkaBattle({ settings, go }) {
         </>
       )}
       {editing && <MySheet settings={settings} onClose={() => setEditing(false)} />}
-      {gyms && <GymPicker onClose={() => setGyms(false)} onPick={(f, from) => { put({ foes: f.map(x => ({ id: x.id, lv: x.lv, arch: x.arch, tier: x.tier, stats: x.stats })), from }); setGyms(false); }} />}
-      {open && <MonSheet id={open} settings={settings} onClose={() => setOpen(null)} onOpen={setOpen} onFight={id => { put({ foes: [{ id, lv: level }], from: null, tab: 'rival' }); setOpen(null); window.scrollTo({ top: 0 }); }} />}
+      {open && <MonSheet id={open} settings={settings} onClose={() => setOpen(null)} onOpen={setOpen} onFight={id => { put({ foes: [{ id, lv: level }], at: null, tab: 'rival' }); setOpen(null); window.scrollTo({ top: 0 }); }} />}
     </div>
   );
 }
@@ -492,8 +605,8 @@ export function YakkaGuide({ settings, go }) {
   const act = {
     mon: setOpen,
     battle: tab => { board.tab = tab; go('battle'); },
-    fight: id => { Object.assign(board, { foes: [{ id, lv: board.level }], from: null, tab: 'rival' }); go('battle'); },
-    gym: (foes, from) => { Object.assign(board, { foes: foes.map(f => ({ id: f.id, lv: f.lv, arch: f.arch, tier: f.tier, stats: f.stats })), from, tab: 'rival' }); go('battle'); },
+    fight: id => { Object.assign(board, { foes: [{ id, lv: board.level }], at: null, tab: 'rival' }); go('battle'); },
+    gym: (gym, i) => { pickBattle(gym, i); go('battle'); },
   };
   const examples = t('yk.examples').split('|');
   const it = useMemo(() => readIntent(q), [q]);
@@ -593,7 +706,7 @@ export function YakkaHome({ settings, go }) {
         {['docs', 'discord', 'x', 'deposits', 'collection'].map(k => <a key={k} href={YAKKA_LINKS[k]} target="_blank" rel="noreferrer">{t(k === 'docs' ? 'yk.docs' : `yk.link.${k}`)}</a>)}
       </div>
       {editing && <MySheet settings={settings} onClose={() => setEditing(false)} />}
-      {open && <MonSheet id={open} settings={settings} onClose={() => setOpen(null)} onOpen={setOpen} onFight={id => { Object.assign(board, { foes: [{ id, lv: board.level }], from: null, tab: 'rival' }); go('battle'); }} />}
+      {open && <MonSheet id={open} settings={settings} onClose={() => setOpen(null)} onOpen={setOpen} onFight={id => { Object.assign(board, { foes: [{ id, lv: board.level }], at: null, tab: 'rival' }); go('battle'); }} />}
     </div>
   );
 }
@@ -630,7 +743,7 @@ export function YakkaDex({ settings, go }) {
         ))}
       </div>
       {!list.length && <p className="yk-none">{t('yk.noMon')}</p>}
-      {open && <MonSheet id={open} settings={settings} onClose={() => setOpen(null)} onOpen={setOpen} onFight={id => { Object.assign(board, { foes: [{ id, lv: board.level }], from: null, tab: 'rival' }); go('battle'); }} />}
+      {open && <MonSheet id={open} settings={settings} onClose={() => setOpen(null)} onOpen={setOpen} onFight={id => { Object.assign(board, { foes: [{ id, lv: board.level }], at: null, tab: 'rival' }); go('battle'); }} />}
     </div>
   );
 }

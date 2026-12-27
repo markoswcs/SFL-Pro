@@ -155,3 +155,14 @@ export function bestTeam(foes, { level, ids, mine, pool = 9 } = {}) {
   go([]);
   return best;
 }
+
+/** Lutas de ginásio em que todos os `ids` aparecem (repetido conta duas vezes): primeiro as que têm só eles, depois por nível. */
+export function findBattles(ids) {
+  if (!ids.length) return [];
+  return data.gyms.flatMap(gym => gym.battles.map((battle, i) => ({ gym, i, foes: battle.foes }))).filter(({ foes }) => {
+    const left = foes.map(f => f.id);
+    return ids.every(id => { const k = left.indexOf(id); if (k < 0) return false; left.splice(k, 1); return true; });
+  }).sort((a, b) => a.foes.length - b.foes.length || a.foes[0].lv - b.foes[0].lv);
+}
+/** Quem luta em ginásio, na ordem da Yakkapedia. */
+export const GYM_MONS = MONS.map(m => m.id).filter(id => data.gyms.some(g => g.battles.some(b => b.foes.some(f => f.id === id))));

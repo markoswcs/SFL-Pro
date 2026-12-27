@@ -523,6 +523,51 @@ a.list-row { color: inherit; }
 .yk-line span { color: var(--text-2); }
 .yk-line small { font-size: 12.5px; color: var(--muted); }
 .yk-small { font-size: 14px; margin-top: 6px; }
+.yk-slots > div { display: grid; justify-items: center; align-content: start; gap: 10px; }
+.yk-have { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.yk-have .chip { min-height: 40px; padding: 0 12px; font-size: 13px; }
+.yk-has { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; font-size: 13px; font-weight: 800; }
+.yk-swap { margin-top: 10px; }
+/* achar a luta */
+.yk-find { margin: 18px 2px 10px; font: 800 20px/1.2 var(--pixel); }
+.yk-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.yk-ways button, .yk-places button, .yk-gyms button { display: grid; gap: 3px; align-content: start; text-align: left; padding: 12px 14px; border-radius: 14px; background: var(--card); border: 2px solid var(--line); }
+.yk-ways b, .yk-places b, .yk-gyms b { font: 800 15px/1.25 var(--pixel); }
+.yk-ways small, .yk-places small, .yk-gyms small { font-size: 12.5px; line-height: 1.35; color: var(--text-2); }
+.yk-ways [aria-pressed='true'], .yk-places [aria-pressed='true'], .yk-gyms [aria-pressed='true'], .yk-floors [aria-pressed='true'] { border-color: var(--sun); background: var(--card-2); }
+.yk-step { scroll-margin-top: 84px; display: flex; align-items: center; gap: 10px; margin: 22px 2px 10px; font: 800 16px/1.3 var(--pixel); }
+.yk-step i { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-style: normal; font-size: 14px; background: var(--sun); color: var(--sun-ink); }
+.yk-tip { margin: -4px 2px 10px; }
+.yk-spots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.yk-spots > * { position: relative; display: grid; justify-items: center; align-content: center; gap: 5px; min-height: 100px; border-radius: 16px; font-size: 13px; }
+.yk-spots span:not(.yk-pic) { border: 2px dashed var(--line-2); color: var(--muted); font: 800 24px var(--pixel); }
+.yk-spots span.now { border-color: var(--sun); color: var(--sun); }
+.yk-spots button { background: var(--card-2); border: 2px solid var(--line-2); }
+.yk-spots button > svg { position: absolute; top: 7px; right: 7px; color: var(--text-2); }
+.yk-more { min-height: 44px; }
+.yk-foes { display: inline-flex; gap: 6px; flex: none; }
+.yk-foes > span { position: relative; }
+.yk-foes i { position: absolute; z-index: 2; right: -4px; bottom: -4px; min-width: 22px; padding: 2px 4px; border-radius: 7px; text-align: center; font: 800 12px/1.2 var(--pixel); background: #ffd84a; color: #2a1c00; }
+.yk-fights { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 8px; }
+.yk-fight { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 10px 12px; text-align: left; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+.yk-fight:hover { border-color: var(--sun); }
+.yk-fight b { display: block; font-size: 14px; line-height: 1.3; }
+.yk-fight small { font-size: 12.5px; color: var(--text-2); }
+.yk-fight > svg { flex: none; rotate: -90deg; color: var(--muted); }
+.yk-places { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.yk-places .yk-foes { margin-bottom: 5px; }
+.yk-gyms { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.yk-floors { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; }
+.yk-floors button { display: grid; place-content: center; justify-items: center; height: 56px; border-radius: 14px; background: var(--card); border: 2px solid var(--line); }
+.yk-floors b { font: 800 18px/1.1 var(--pixel); }
+.yk-floors small { font-size: 12px; font-weight: 700; color: var(--sun); }
+.yk-chosen { margin-top: 14px; display: grid; gap: 14px; }
+.yk-chosen > .row b { display: block; font: 800 17px/1.3 var(--pixel); }
+.yk-chosen > .row small { font-size: 12.5px; color: var(--text-2); }
+.yk-tune summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; list-style: none; font-size: 14px; font-weight: 700; color: var(--text-2); }
+.yk-tune summary::-webkit-details-marker { display: none; }
+.yk-tune[open] summary svg { rotate: 180deg; }
+.yk-tune .row { margin-bottom: 8px; }
 .yk-fold { border: 1px solid var(--line); border-radius: 14px; background: var(--card); margin-bottom: 8px; }
 .yk-fold summary { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 10px 14px; cursor: pointer; list-style: none; }
 .yk-fold summary::-webkit-details-marker { display: none; }

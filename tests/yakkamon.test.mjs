@@ -150,3 +150,15 @@ test('textos: separa os elementos citados sem confundir com recursos da fazenda'
   assert.deepEqual(types('Gain +1 Water for every 3 Water gathered. Find 1 Wood, Grass or Berry.', 'en'), []);
   assert.deepEqual(types('1) a Grass on Grass; 2) a Fire only cooking', 'en'), ['grass', 'fire']);
 });
+
+test('achar a luta pelos rivais', async () => {
+  const { findBattles, GYM_MONS } = await import('../src/lib/yakkaBattle.js');
+  const name = x => `${x.gym.id}/${x.i + 1}`;
+  const trio = findBattles(['aratabota', 'bruin', 'orodoron']); // em qualquer ordem
+  assert.deepEqual(trio.map(name), ['bramble-farEast/3', 'mistmere-east/3', 'mistmere-farEast/3']);
+  assert.deepEqual(trio.map(x => x.foes[0].lv), [14, 21, 23]);
+  assert.equal(name(findBattles(['spudling'])[0]), 'clover-floor1/1'); // sozinho vem antes das duplas
+  assert.deepEqual(findBattles(['arok', 'arok']), []); // repetido precisa existir duas vezes na luta
+  assert.deepEqual(findBattles([]), []);
+  assert.ok(GYM_MONS.length > 10 && GYM_MONS.every(id => findBattles([id]).length));
+});
