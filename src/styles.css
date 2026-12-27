@@ -89,7 +89,7 @@ h1, h2, h3, p { margin: 0; }
 
 .tabbar {
   position: fixed; z-index: 40; left: 50%; bottom: calc(12px + var(--safe-b)); translate: -50% 0;
-  width: min(100% - 24px, 460px); display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px;
+  width: min(100% - 24px, 460px); display: grid; grid-template-columns: repeat(var(--tabs, 4), 1fr); gap: 4px; padding: 6px;
   border-radius: 22px; background: rgba(24, 34, 26, .82); border: 1px solid var(--line-2);
   backdrop-filter: blur(16px) saturate(1.3); box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
 }
@@ -362,6 +362,7 @@ button.balance.main:hover, button.next:hover, button.info-card:hover { border-co
 .support-btn:hover { transform: translateY(-1px); }
 .support-btn svg { width: 18px; height: 18px; }
 .wallet-box { display: grid; gap: 10px; padding: 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--line-2); }
+.wallet-qr { width: 200px; height: 200px; margin: 0 auto; border-radius: 14px; }
 .wallet-addr { font: 600 13px/1.4 ui-monospace, monospace; word-break: break-all; color: var(--text); background: var(--bg); padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--line-2); }
 .lang-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lang-pick button { display: grid; justify-items: center; gap: 6px; padding: 18px 12px; border-radius: 18px; background: var(--card); border: 2px solid var(--line-2); font-weight: 800; transition: border-color .2s, transform .2s var(--ease); }
@@ -441,12 +442,108 @@ a.list-row { color: inherit; }
 .yk-rank.r2 { background: rgba(220, 220, 235, .14); color: #dcdcea; }
 .yk-rank.r3 { background: rgba(214, 140, 80, .18); color: #e09a5f; }
 .list-row.yk-me { background: rgba(197, 155, 255, .1); box-shadow: inset 3px 0 0 var(--sun); }
-.yk-dex { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.yk-card { display: flex; gap: 14px; padding: 14px; align-items: flex-start; }
-.yk-card h3 { font: 800 18px/1.2 var(--pixel); }
 .tag.yk-legendary { background: rgba(255, 200, 61, .15); color: #ffc83d; }
 .tag.yk-rare { background: rgba(110, 200, 255, .14); color: var(--sky); }
 .tag.yk-uncommon { background: rgba(95, 227, 196, .13); color: #5fe3c4; }
+.tag.yk-exotic { background: rgba(255, 140, 190, .14); color: #ff9cc7; }
+
+/* Lutas, Guia e Yakkapedia. --type é a cor do tipo do Yakkamon. */
+.yk-pic { position: relative; flex: none; display: grid; place-items: center; border-radius: 26%; background: color-mix(in srgb, var(--type) 24%, var(--bg-2)); overflow: hidden; }
+.yk-pic img { grid-area: 1 / 1; z-index: 1; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.yk-pic b { display: none; grid-area: 1 / 1; font: 800 18px var(--pixel); color: var(--text-2); }
+.yk-pic img[hidden] { display: none; }
+.yk-pic img[hidden] + b { display: block; }
+.tag.yk-type { background: color-mix(in srgb, var(--type) 24%, transparent); color: color-mix(in srgb, var(--type) 45%, #fff); }
+.yk-doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.yk-doors button { display: grid; gap: 4px; text-align: left; align-content: start; }
+.yk-doors svg { width: 24px; height: 24px; color: var(--sun); margin-bottom: 4px; }
+.yk-doors b { font: 800 16px/1.2 var(--pixel); }
+.yk-doors small { font-size: 13px; color: var(--text-2); }
+.yk-level { height: 36px; min-width: 58px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg-2); font-weight: 800; }
+.yk-chip-level { padding-right: 4px; }
+.yk-chip-level .yk-level { height: 28px; border-radius: 99px; }
+.yk-plain { text-align: left; }
+.yk-mine { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.yk-mine label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.yk-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.yk-pick button { display: grid; justify-items: center; align-content: start; gap: 5px; padding: 8px 4px; border-radius: 14px; font-size: 12px; font-weight: 700; color: var(--text-2); background: var(--card); border: 1px solid var(--line); transition: border-color .2s, transform .15s var(--ease); }
+.yk-pick button:active { transform: scale(.96); }
+.yk-pick small { font-weight: 800; }
+.yk-pick .hint { grid-column: 1 / -1; }
+.yk-row { width: 100%; text-align: left; }
+.yk-row .title, .yk-row .sub, .yk-plain .title, .yk-plain .sub { display: block; }
+.yk-row .sub { margin-top: 3px; }
+.yk-row .val { max-width: 110px; }
+.yk-row .val small { display: block; line-height: 1.25; }
+.yk-pos { flex: none; width: 20px; text-align: center; font: 800 14px var(--pixel); color: var(--muted); }
+.yk-dots { display: flex; gap: 5px; margin-top: 6px; }
+.yk-dots i { width: 14px; height: 6px; border-radius: 3px; background: var(--sun); }
+.yk-dots i.win { background: var(--leaf); }
+.yk-dots i.lose { background: var(--ember); }
+.yk-team { margin-top: 12px; }
+.yk-team p { margin-top: 12px; text-align: center; }
+.yk-slots { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.yk-slots button { display: grid; justify-items: center; gap: 6px; }
+.yk-slots small { font-size: 12px; font-weight: 700; color: var(--text-2); }
+.yk-battle { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.yk-battle:first-child { border-top: 0; padding-top: 0; }
+.yk-battle ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.yk-battle li { display: flex; gap: 8px; font-size: 14px; }
+.yk-battle li small { display: block; }
+.yk-battle small { font-size: 12.5px; color: var(--text-2); }
+.yk-types { display: flex; flex-wrap: wrap; gap: 8px; }
+.yk-types button { height: 38px; padding: 0 14px; border-radius: 99px; font-size: 14px; font-weight: 800; background: color-mix(in srgb, var(--type) 20%, var(--card)); color: color-mix(in srgb, var(--type) 40%, #fff); border: 2px solid transparent; }
+.yk-types button[aria-pressed='true'] { border-color: var(--type); }
+.yk-rel { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+.yk-rel h3 { font: 800 14px/1.3 var(--pixel); }
+.yk-rel .card { padding: 12px; }
+.yk-chart { overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); background: var(--card); }
+.yk-chart table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.yk-chart th { font-weight: 800; color: color-mix(in srgb, var(--type, #fff) 45%, #fff); }
+.yk-chart thead th { height: 78px; min-width: 34px; vertical-align: bottom; padding-bottom: 8px; }
+.yk-chart thead th span:not(.sr-only) { writing-mode: vertical-rl; rotate: 180deg; }
+.yk-chart tbody th { position: sticky; left: 0; text-align: left; padding: 0 10px; background: var(--card); }
+.yk-chart td { height: 32px; text-align: center; color: var(--muted); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.yk-chart td.up { background: rgba(95, 227, 196, .2); color: var(--leaf); font-weight: 800; }
+.yk-chart td.down { background: rgba(255, 107, 74, .16); color: #ff9d86; font-weight: 800; }
+.yk-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.yk-stats div { padding: 10px 6px; text-align: center; border-radius: 12px; background: var(--card); }
+.yk-stats small { display: block; font-size: 12px; font-weight: 700; color: var(--text-2); }
+.yk-stats strong { font: 800 18px var(--pixel); }
+.yk-kv { display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.yk-kv span { flex: 0 0 116px; color: var(--text-2); }
+.yk-skill { padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.yk-skill p { margin-top: 4px; color: var(--text-2); }
+.yk-skill .muted { font-size: 12.5px; }
+.yk-skill:first-child, .yk-line:first-child { border-top: 0; }
+.yk-lines { padding: 4px 16px; }
+.yk-line { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.yk-line span { color: var(--text-2); }
+.yk-line small { font-size: 12.5px; color: var(--muted); }
+.yk-small { font-size: 14px; margin-top: 6px; }
+.yk-fold { border: 1px solid var(--line); border-radius: 14px; background: var(--card); margin-bottom: 8px; }
+.yk-fold summary { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 10px 14px; cursor: pointer; list-style: none; }
+.yk-fold summary::-webkit-details-marker { display: none; }
+.yk-fold summary small { margin-left: 8px; color: var(--muted); }
+.yk-fold summary svg { flex: none; color: var(--muted); transition: rotate .2s; }
+.yk-fold[open] > summary svg { rotate: 180deg; }
+.yk-fold-body { padding: 0 14px 14px; }
+.yk-fold-body > p { margin-bottom: 10px; max-width: 68ch; }
+.yk-fold-body h4 { margin: 14px 0 4px; font: 800 15px var(--pixel); }
+.yk-answer { margin-top: 14px; border-color: var(--line-2); }
+.yk-answer h3 { font: 800 18px/1.2 var(--pixel); }
+.yk-best { list-style: none; margin: 10px 0; padding: 0; }
+.yk-best button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 0; text-align: left; border-top: 1px solid var(--line); }
+.yk-none { padding: 24px 8px; text-align: center; color: var(--text-2); }
+.yk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 14px; }
+.yk-grid .card { position: relative; padding: 0; }
+.yk-open { width: 100%; height: 100%; display: grid; justify-items: center; align-content: start; gap: 4px; padding: 14px 8px 12px; }
+.yk-open b { font: 800 15px var(--pixel); margin-top: 4px; }
+.yk-open small { font-size: 12.5px; color: var(--text-2); }
+.yk-open .tags { margin-top: 0; }
+.yk-own { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); }
+.yk-own[aria-pressed='true'] { color: var(--leaf); }
+.yk-type-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--type); }
 
 /* ---------- preços e compras ---------- */
 .tax-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }

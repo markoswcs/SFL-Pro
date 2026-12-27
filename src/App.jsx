@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 import { CATEGORIES, extractTimers, groupTimers } from '../supabase/functions/_shared/farm-timers.js';
 import { itemImage } from '../supabase/functions/_shared/item-image.js';
@@ -12,14 +12,23 @@ import Farm from './screens/Farm.jsx';
 import Market from './screens/Market.jsx';
 import Alerts from './screens/Alerts.jsx';
 import Settings, { CredentialsForm } from './screens/Settings.jsx';
-import { YakkaDex, YakkaHome, YakkaRank } from './screens/Yakkamon.jsx';
+import { YakkaHome, YakkaRank } from './screens/Yakkamon.jsx';
 import Tour from './Tour.jsx';
+import walletQr from './assets/wallet-qr.png';
+
+// Lutas, Guia e Yakkapedia trazem os dados do Yakkamon: ficam fora do pacote que abre o app.
+const guide = name => lazy(() => import('./screens/YakkaGuide.jsx').then(m => ({ default: m[name] })));
+const YakkaBattle = guide('YakkaBattle');
+const YakkaGuide = guide('YakkaGuide');
+const YakkaDex = guide('YakkaDex');
 
 // Cada jogo tem as próprias abas; Ajustes é compartilhado.
 const TABS = {
   sfl: [['farm', 'farm'], ['market', 'market'], ['alerts', 'bell'], ['settings', 'gear']],
-  yakka: [['yakka', 'egg'], ['rank', 'trophy'], ['dex', 'book'], ['settings', 'gear']],
+  yakka: [['yakka', 'egg'], ['battle', 'swords'], ['guide', 'search'], ['dex', 'book'], ['settings', 'gear']],
 };
+// O ranking fica fora da barra: abre pelo Início ou por ?tab=rank.
+const HIDDEN = { sfl: [], yakka: ['rank'] };
 const HOME = { sfl: 'farm', yakka: 'yakka' };
 
 function GameSwitch({ game, onChange }) {
@@ -102,6 +111,7 @@ function SupportSheet({ onClose }) {
       <p className="hint" style={{ textAlign: 'center', marginTop: 6 }}>Farm ID #{SUPPORT.farmId}</p>
       <h3 className="sheet-sub">{t('support.wallet')}</h3>
       <div className="wallet-box">
+        <img className="wallet-qr" src={walletQr} alt={t('support.qr')} width="200" height="200" />
         <div className="wallet-addr">{SUPPORT.wallet}</div>
         <button className="btn btn-ghost" onClick={async () => { if (await copyText(SUPPORT.wallet)) toast(t('farm.copied')); }}>
           <Icon name="copy" width="18" height="18" /> {t('support.copy')}
@@ -199,7 +209,7 @@ function Shell() {
   // Tour de boas-vindas: aparece uma vez, depois que a fazenda carrega.
   const showTour = !needsSetup && !settings.tourDone && !!data.farm;
   const tourTab = useCallback(id => { setSettings({ game: 'sfl' }); setTab(id); }, []);
-  const current = tabs.some(([id]) => id === tab) ? tab : HOME[game];
+  const current = tabs.some(([id]) => id === tab) || HIDDEN[game].includes(tab) ? tab : HOME[game];
 
   return (
     <div className="app">
@@ -243,16 +253,20 @@ function Shell() {
             {current === 'farm' && <Farm data={data} settings={settings} onOpenSettings={() => go('settings')} />}
             {current === 'market' && <Market data={data} settings={settings} />}
             {current === 'alerts' && <Alerts data={data} settings={settings} />}
-            {current === 'yakka' && <YakkaHome settings={settings} />}
-            {current === 'rank' && <YakkaRank settings={settings} />}
-            {current === 'dex' && <YakkaDex settings={settings} />}
+            {current === 'yakka' && <YakkaHome settings={settings} go={go} />}
+            {current === 'rank' && <YakkaRank settings={settings} go={go} />}
+            <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
+              {current === 'battle' && <YakkaBattle settings={settings} go={go} />}
+              {current === 'guide' && <YakkaGuide settings={settings} go={go} />}
+              {current === 'dex' && <YakkaDex settings={settings} go={go} />}
+            </Suspense>
             {current === 'settings' && <Settings settings={settings} install={install} />}
           </>
         )}
       </main>
 
       {!needsSetup && (
-        <nav className="tabbar" aria-label="Menu">
+        <nav className="tabbar" aria-label="Menu" style={{ '--tabs': tabs.length }}>
           {tabs.map(([id, icon]) => (
             <button key={id} data-tour={`tab-${id}`} aria-current={current === id ? 'page' : undefined} onClick={() => go(id)}>
               <Icon name={icon} />

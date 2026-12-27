@@ -4,14 +4,14 @@ import { num, timeAgo } from '../lib/format.js';
 import { useResource } from '../lib/hooks.js';
 import { setSettings } from '../lib/store.js';
 import { GENESIS, YAKKA_DATES, YAKKA_LINKS } from '../lib/yakkamon.js';
-
-const full = (n, lang) => Number(n ?? 0).toLocaleString(locale(lang));
 import { locale, useT } from '../i18n.js';
 import { Empty, Icon, Notice } from '../ui.jsx';
 
+const full = (n, lang) => Number(n ?? 0).toLocaleString(locale(lang));
+
 const useLeaderboard = () => useResource('yakka-lb', () => api.yakkaLeaderboard(), { ttl: 120_000 });
 
-function Creature({ c, lang, size = 56 }) {
+function Creature({ c, size = 56 }) {
   return <img className="px yk-mon" src={c.img} alt={c.name} width={size} height={size} loading="lazy" />;
 }
 
@@ -44,10 +44,10 @@ function TrainerCard({ settings, board }) {
   );
 }
 
-export function YakkaHome({ settings }) {
+export function YakkaHome({ settings, go }) {
   const t = useT();
   const lang = settings.lang ?? 'pt';
-  const { data: board } = useLeaderboard();
+  const { data: board, error } = useLeaderboard();
   // As datas oficiais são dias em UTC; sem o fuso fixo, no Brasil cairiam no dia anterior.
   const date = ts => new Date(ts).toLocaleDateString(locale(lang), { day: '2-digit', month: 'short', timeZone: 'UTC' });
   const now = Date.now();
@@ -64,15 +64,22 @@ export function YakkaHome({ settings }) {
         </div>
       </div>
 
-      <div className="section">
+      <div className="section yk-doors">
+        {[['battle', 'swords'], ['guide', 'search'], ['dex', 'book'], ['rank', 'trophy']].map(([id, icon]) => (
+          <button className="card" key={id} onClick={() => go(id)}><Icon name={icon} /><b>{t(`yk.door.${id}`)}</b><small>{t(`yk.doorSub.${id}`)}</small></button>
+        ))}
+      </div>
+
+      {/* O jogo tira o ranking do ar de tempos em tempos; sem ele, estes cartões ficariam vazios. */}
+      {!(error && !board) && <div className="section">
         <div className="stat-grid">
           <div className="card stat"><small>{t('yk.players')}</small><strong className="sun">{board ? num(board.playerCount, 0) : '…'}</strong></div>
           <div className="card stat"><small>{t('yk.top1')}</small><strong className="ellipsis">{board?.entries?.[0]?.name ?? '…'}</strong></div>
           <div className="card stat"><small>{t('yk.updated')}</small><strong>{board?.generatedAt ? timeAgo(board.generatedAt) : '…'}</strong></div>
         </div>
-      </div>
+      </div>}
 
-      <div className="section"><TrainerCard settings={settings} board={board} /></div>
+      {!(error && !board) && <div className="section"><TrainerCard settings={settings} board={board} /></div>}
 
       <div className="section">
         <div className="section-head"><h2>{t('yk.dates')}</h2></div>
@@ -106,7 +113,7 @@ export function YakkaHome({ settings }) {
   );
 }
 
-export function YakkaRank({ settings }) {
+export function YakkaRank({ settings, go }) {
   const t = useT();
   const [q, setQ] = useState('');
   const { data, error, loading, reload } = useLeaderboard();
@@ -114,7 +121,8 @@ export function YakkaRank({ settings }) {
   const rows = useMemo(() => (data?.entries ?? []).filter(e => e.name?.toLowerCase().includes(q.toLowerCase())), [data, q]);
   return (
     <div className="screen">
-      <div className="section-head" style={{ marginTop: 6 }}>
+      <button className="link-btn" onClick={() => go('yakka')}>← {t('tab.yakka')}</button>
+      <div className="section-head" style={{ marginTop: 10 }}>
         <h2>{t('yk.ranking')}</h2>
         <span className="count">{data ? t('yk.of', { n: num(data.playerCount, 0) }) : ''}</span>
         <span className="spacer" />
@@ -127,7 +135,7 @@ export function YakkaRank({ settings }) {
         <input className="input" type="search" value={q} placeholder={t('yk.search')} onChange={e => setQ(e.target.value)} />
       </label>
       <div style={{ marginTop: 12 }}>
-        {error && <Notice kind="err">{error.message}</Notice>}
+        {error && <Notice>{data ? error.message : t('yk.rankOff')}</Notice>}
         {loading && !data && <div className="skeleton" style={{ height: 320 }} />}
         {data && !rows.length && <Empty title={t('market.none')}>{t('yk.notFound')}</Empty>}
         {rows.length > 0 && (
@@ -141,33 +149,6 @@ export function YakkaRank({ settings }) {
             ))}
           </div>
         )}
-      </div>
-    </div>
-  );
-}
-
-export function YakkaDex({ settings }) {
-  const t = useT();
-  const lang = settings.lang === 'en' ? 'en' : 'pt';
-  return (
-    <div className="screen">
-      <div className="section-head" style={{ marginTop: 6 }}><h2>Yakkapedia</h2><span className="count">Genesis</span></div>
-      <p className="hint" style={{ margin: '0 2px 12px' }}>{t('yk.dexHint')}</p>
-      <div className="yk-dex">
-        {GENESIS.map(c => (
-          <article className="card yk-card" key={c.name}>
-            <Creature c={c} lang={lang} size={72} />
-            <div className="grow">
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                <h3>{c.name}</h3>
-                <span className={`tag yk-${c.rarity}`}>{t(`yk.rarity.${c.rarity}`)}</span>
-                <span className="tag">{c.type}</span>
-              </div>
-              <p className="dim" style={{ fontSize: 14, marginTop: 6 }}>{c.ability[lang]}</p>
-              <div className="sub muted" style={{ marginTop: 6, fontSize: 13 }}>{t('yk.supply', { n: num(c.supply, 0) })} · {c.ids}</div>
-            </div>
-          </article>
-        ))}
       </div>
     </div>
   );

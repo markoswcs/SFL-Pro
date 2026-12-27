@@ -81,5 +81,5 @@ export const farmLink = farmId => `https://sunflower-land.com/play/#/visit/${far
 
 export const SUPPORT = {
   farmId: '2601876753363557',
-  wallet: '0x3deb0a5ba06cc845db088b957d8e28492c9258aa',
+  wallet: '0xDf1AE08B654e3d5a592b37C730baCa1D82d32720',
 };

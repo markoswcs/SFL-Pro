@@ -14,6 +14,8 @@ const DEFAULTS = {
   lang: null,
   game: 'sfl',
   yakkaName: '',
+  yakkaMine: {}, // { espécie: { lv, cls } }: nível e classe que a pessoa cadastrou
+  yakkaOwned: [], // espécies que a pessoa marcou como suas na Yakkapedia
   purchases: [],
   sellGoal: 0.15, // % de lucro: meta da Carteira e critério das oportunidades da aba Lucro
   positions: {}, // edição do preço médio e da cotação média por item

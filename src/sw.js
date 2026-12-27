@@ -16,6 +16,12 @@ registerRoute(
   new CacheFirst({ cacheName: 'sfl-images', plugins: [new ExpirationPlugin({ maxEntries: 600, maxAgeSeconds: 60 * 60 * 24 * 30 })] }),
 );
 
+// Desenhos das espécies do Yakkamon.
+registerRoute(
+  ({ url }) => url.hostname === 'yakkamon.com' && url.pathname.startsWith('/images/monsters/'),
+  new CacheFirst({ cacheName: 'yakka-images', plugins: [new ExpirationPlugin({ maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 })] }),
+);
+
 // Dados do jogo: rede primeiro, cache como reserva quando estiver offline.
 registerRoute(
   ({ url }) => url.pathname === '/api/sfl',
