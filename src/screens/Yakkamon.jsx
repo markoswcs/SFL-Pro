@@ -3,17 +3,12 @@ import { api } from '../lib/api.js';
 import { num, timeAgo } from '../lib/format.js';
 import { useResource } from '../lib/hooks.js';
 import { setSettings } from '../lib/store.js';
-import { GENESIS, YAKKA_DATES, YAKKA_LINKS } from '../lib/yakkamon.js';
 import { locale, useT } from '../i18n.js';
 import { Empty, Icon, Notice } from '../ui.jsx';
 
 const full = (n, lang) => Number(n ?? 0).toLocaleString(locale(lang));
 
 const useLeaderboard = () => useResource('yakka-lb', () => api.yakkaLeaderboard(), { ttl: 120_000 });
-
-function Creature({ c, size = 56 }) {
-  return <img className="px yk-mon" src={c.img} alt={c.name} width={size} height={size} loading="lazy" />;
-}
 
 /** Posição do treinador salvo no top 100 (a API pública não busca além disso). */
 function TrainerCard({ settings, board }) {
@@ -44,75 +39,6 @@ function TrainerCard({ settings, board }) {
   );
 }
 
-export function YakkaHome({ settings, go }) {
-  const t = useT();
-  const lang = settings.lang ?? 'pt';
-  const { data: board, error } = useLeaderboard();
-  // As datas oficiais são dias em UTC; sem o fuso fixo, no Brasil cairiam no dia anterior.
-  const date = ts => new Date(ts).toLocaleDateString(locale(lang), { day: '2-digit', month: 'short', timeZone: 'UTC' });
-  const now = Date.now();
-  return (
-    <div className="screen">
-      <div className="card yk-hero">
-        <div className="yk-hero-mons">{GENESIS.slice(0, 4).map(c => <Creature key={c.name} c={c} size={48} />)}</div>
-        <h1>Yakkamon</h1>
-        <p className="dim">{t('yk.tagline')}</p>
-        <div className="yk-status"><i /> {t('yk.status')}</div>
-        <div className="row" style={{ flexWrap: 'wrap', marginTop: 14 }}>
-          <a className="btn btn-sun grow" href={YAKKA_LINKS.play} target="_blank" rel="noreferrer"><Icon name="external" width="18" height="18" /> {t('yk.play')}</a>
-          <a className="btn btn-ghost" href={YAKKA_LINKS.docs} target="_blank" rel="noreferrer">{t('yk.docs')}</a>
-        </div>
-      </div>
-
-      <div className="section yk-doors">
-        {[['battle', 'swords'], ['guide', 'search'], ['dex', 'book'], ['rank', 'trophy']].map(([id, icon]) => (
-          <button className="card" key={id} onClick={() => go(id)}><Icon name={icon} /><b>{t(`yk.door.${id}`)}</b><small>{t(`yk.doorSub.${id}`)}</small></button>
-        ))}
-      </div>
-
-      {/* O jogo tira o ranking do ar de tempos em tempos; sem ele, estes cartões ficariam vazios. */}
-      {!(error && !board) && <div className="section">
-        <div className="stat-grid">
-          <div className="card stat"><small>{t('yk.players')}</small><strong className="sun">{board ? num(board.playerCount, 0) : '…'}</strong></div>
-          <div className="card stat"><small>{t('yk.top1')}</small><strong className="ellipsis">{board?.entries?.[0]?.name ?? '…'}</strong></div>
-          <div className="card stat"><small>{t('yk.updated')}</small><strong>{board?.generatedAt ? timeAgo(board.generatedAt) : '…'}</strong></div>
-        </div>
-      </div>}
-
-      {!(error && !board) && <div className="section"><TrainerCard settings={settings} board={board} /></div>}
-
-      <div className="section">
-        <div className="section-head"><h2>{t('yk.dates')}</h2></div>
-        <div className="list">
-          {YAKKA_DATES.map(d => {
-            const done = d.at && d.at <= now;
-            return (
-              <div className="list-row" key={d.key}>
-                <span className={`yk-dot ${done ? 'done' : ''}`} aria-hidden="true" />
-                <div className="grow"><div className="title">{t(`yk.date.${d.key}`)}</div><div className="sub">{t(`yk.dateSub.${d.key}`)}</div></div>
-                <div className="val"><strong className={done ? 'leaf' : ''}>{d.at ? date(d.at) : t('yk.tba')}</strong></div>
-              </div>
-            );
-          })}
-        </div>
-        <p className="hint" style={{ marginTop: 8 }}>{t('yk.datesHint')}</p>
-      </div>
-
-      <div className="section">
-        <div className="section-head"><h2>{t('yk.links')}</h2></div>
-        <div className="list">
-          {[['deposits', YAKKA_LINKS.deposits], ['discord', YAKKA_LINKS.discord], ['x', YAKKA_LINKS.x], ['collection', YAKKA_LINKS.collection]].map(([k, href]) => (
-            <a className="list-row" key={k} href={href} target="_blank" rel="noreferrer">
-              <div className="grow"><div className="title">{t(`yk.link.${k}`)}</div></div>
-              <Icon name="external" width="18" height="18" />
-            </a>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function YakkaRank({ settings, go }) {
   const t = useT();
   const [q, setQ] = useState('');
@@ -129,6 +55,7 @@ export function YakkaRank({ settings, go }) {
         <button className="link-btn" onClick={reload}>{t('update.action')}</button>
       </div>
       <p className="hint" style={{ margin: '0 2px 12px' }}>{t('yk.rankHint')}{data?.generatedAt ? ` · ${t('yk.updatedAgo', { ago: timeAgo(data.generatedAt) })}` : ''}</p>
+      {data && <div style={{ marginBottom: 12 }}><TrainerCard settings={settings} board={data} /></div>}
       <label className="search">
         <span className="sr-only">{t('yk.search')}</span>
         <Icon name="search" />

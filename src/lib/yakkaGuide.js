@@ -2,6 +2,7 @@
 // Fontes: docs.yakkamon.com (oficial), primerascripto.com/pt/yakkamon e yakkamonworld.com (comunidade).
 // Custos usam os ids de `items` em src/data/yakkamon.json, mais 'coins'.
 const L = (pt, en) => ({ pt, en });
+const DAY = 86_400_000;
 
 export const GUIDE_DATE = '2026-12-22';
 export const SOURCES = [
@@ -17,6 +18,24 @@ export const TYPE = {
   dark: { ...L('Sombrio', 'Dark'), color: '#75688c' }, psychic: { ...L('Psíquico', 'Psychic'), color: '#c04fb4' }, spirit: { ...L('Espírito', 'Spirit'), color: '#8a6be0' },
   dragon: { ...L('Dragão', 'Dragon'), color: '#5a6fe0' },
 };
+// Nomes que também são recurso da fazenda ("+1 Pedra", "Water well", "on Grass") não contam como elemento.
+const NOT_TYPE = { before: /(\+\d+ |a cada \d de |every \d |Grass on |Wood, )$/u, after: /^( colet| collected| gathered| well| plot| Charm| de cauda| contrário)/u };
+/** Quebra um texto em pedaços, separando os elementos citados: 'leve Fogo' → ['leve ', { type: 'fire', text: 'Fogo' }]. */
+export function typeParts(text, lang) {
+  const ids = Object.keys(TYPE), names = ids.map(k => TYPE[k][lang].toLowerCase());
+  const out = [];
+  let from = 0;
+  for (const m of text.matchAll(new RegExp(`(?<!\\p{L})(${names.join('|')})(?!\\p{L})`, 'giu'))) {
+    const before = text.slice(0, m.index), after = text.slice(m.index + m[0].length);
+    const named = m[0][0] !== m[0][0].toLowerCase() || /(contra|against) $/i.test(before);
+    if (!named || NOT_TYPE.before.test(before) || NOT_TYPE.after.test(after)) continue;
+    if (m.index > from) out.push(text.slice(from, m.index));
+    out.push({ type: ids[names.indexOf(m[0].toLowerCase())], text: m[0] });
+    from = m.index + m[0].length;
+  }
+  if (from < text.length) out.push(text.slice(from));
+  return out;
+}
 export const RARITY = { common: L('Comum', 'Common'), uncommon: L('Incomum', 'Uncommon'), exotic: L('Exótico', 'Exotic'), rare: L('Raro', 'Rare'), legendary: L('Lendário', 'Legendary'), always: L('Sempre aprende', 'Always learned') };
 export const ARCH = {
   balanced: { ...L('Equilibrado', 'Balanced'), d: L('tudo igual', 'even') }, swift: { ...L('Veloz', 'Swift'), d: L('mais ATQ e VEL, menos HP e DEF', 'more ATK and SPD, less HP and DEF') },
@@ -380,9 +399,21 @@ export const TOPICS = [
 ];
 export const GROUP = { start: L('Começar', 'Start'), battle: L('Lutas', 'Battles'), catch: L('Captura', 'Catching'), farm: L('Fazenda', 'Farm'), economy: L('Economia', 'Economy'), events: L('Eventos', 'Events') };
 
+// Tarefas do evento de Natal que ainda faltavam em 27/12: [dia (UTC), capturas, segunda tarefa].
+const XMAS = [
+  [27, 20, L('7 pedidos', '7 contracts')], [28, 20, L('10 lutas', '10 battles')], [29, 25, L('5 pedidos', '5 contracts')],
+  [30, 30, L('10 lutas', '10 battles')], [31, 20, L('2 desafios de ginásio', '2 gym challenges')],
+];
+/** Tarefas de Natal de hoje, ou null fora do evento. */
+export function xmasToday(now = Date.now()) {
+  const x = XMAS.find(([d]) => Math.floor(now / DAY) * DAY === Date.UTC(2026, 11, d));
+  return x ? { catches: x[1], other: x[2], end: Date.UTC(2026, 11, x[0] + 1) } : null;
+}
+/** Fim da semana de Sobrevivência: segunda, 00:00 UTC. */
+export const survivalEnd = (now = Date.now()) => (Math.floor((now / DAY - 4) / 7) + 1) * 7 * DAY + 4 * DAY;
+
 // Concurso de caça: terças e domingos (UTC), rodando estas sete espécies a partir de 27/12/2026.
 const CONTEST = ['aratapata', 'waddla', 'arok', 'spudling', 'abab', 'blazhos', 'slolie'];
-const DAY = 86_400_000;
 /** Concurso de hoje ou o próximo: { start, end, id }. */
 export function nextContest(now = Date.now()) {
   const first = Date.UTC(2026, 11, 27); // domingo

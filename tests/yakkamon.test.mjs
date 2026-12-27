@@ -128,3 +128,25 @@ test('meus Yakkamon: nível e classe cadastrados mudam a recomendação', async 
   assert.equal(rankAgainst(foe, { level: 20, ids, mine: { [ids[0]]: { lv: 3, cls: 'F' }, [ids[1]]: { lv: 30, cls: 'S' } } })[0].id, ids[1]);
   assert.equal(bestTeam([foe[0], foe[0]], { level: 20, ids, mine: {} }).ids.length, 2);
 });
+
+test('início: tarefas de Natal e fim da Sobrevivência', async () => {
+  const { survivalEnd, xmasToday } = await import('../src/lib/yakkaGuide.js');
+  assert.equal(xmasToday(Date.UTC(2026, 11, 27, 14)).catches, 20);
+  assert.equal(xmasToday(Date.UTC(2026, 11, 30, 23, 59)).catches, 30);
+  assert.equal(xmasToday(Date.UTC(2027, 0, 1)), null);
+  assert.equal(survivalEnd(Date.UTC(2026, 11, 27, 14)), Date.UTC(2026, 11, 28));
+  assert.equal(survivalEnd(Date.UTC(2026, 11, 28)), Date.UTC(2027, 0, 4));
+});
+
+test('textos: separa os elementos citados sem confundir com recursos da fazenda', async () => {
+  const { typeParts } = await import('../src/lib/yakkaGuide.js');
+  const types = (text, lang = 'pt') => typeParts(text, lang).filter(x => x.type).map(x => x.type);
+  assert.deepEqual(typeParts('Leve Planta ou Fogo.', 'pt'), ['Leve ', { type: 'grass', text: 'Planta' }, ' ou ', { type: 'fire', text: 'Fogo' }, '.']);
+  assert.deepEqual(types('Melhor contra água'), ['water']);
+  assert.deepEqual(types('Poço de água, só pelo tipo Água.'), ['water']);
+  assert.deepEqual(types('Ganhe +1 Água a cada 3 de Água coletadas.'), []);
+  assert.deepEqual(types('Water well, Water types only.', 'en'), ['water']);
+  assert.deepEqual(types('Catch 2 to 5 Water Yakkamon', 'en'), ['water']);
+  assert.deepEqual(types('Gain +1 Water for every 3 Water gathered. Find 1 Wood, Grass or Berry.', 'en'), []);
+  assert.deepEqual(types('1) a Grass on Grass; 2) a Fire only cooking', 'en'), ['grass', 'fire']);
+});

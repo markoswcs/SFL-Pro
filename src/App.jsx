@@ -12,12 +12,13 @@ import Farm from './screens/Farm.jsx';
 import Market from './screens/Market.jsx';
 import Alerts from './screens/Alerts.jsx';
 import Settings, { CredentialsForm } from './screens/Settings.jsx';
-import { YakkaHome, YakkaRank } from './screens/Yakkamon.jsx';
+import { YakkaRank } from './screens/Yakkamon.jsx';
 import Tour from './Tour.jsx';
 import walletQr from './assets/wallet-qr.png';
 
-// Lutas, Guia e Yakkapedia trazem os dados do Yakkamon: ficam fora do pacote que abre o app.
+// As telas do Yakkamon (menos o ranking) trazem os dados do Yakkamon: ficam fora do pacote que abre o app.
 const guide = name => lazy(() => import('./screens/YakkaGuide.jsx').then(m => ({ default: m[name] })));
+const YakkaHome = guide('YakkaHome');
 const YakkaBattle = guide('YakkaBattle');
 const YakkaGuide = guide('YakkaGuide');
 const YakkaDex = guide('YakkaDex');
@@ -253,9 +254,9 @@ function Shell() {
             {current === 'farm' && <Farm data={data} settings={settings} onOpenSettings={() => go('settings')} />}
             {current === 'market' && <Market data={data} settings={settings} />}
             {current === 'alerts' && <Alerts data={data} settings={settings} />}
-            {current === 'yakka' && <YakkaHome settings={settings} go={go} />}
             {current === 'rank' && <YakkaRank settings={settings} go={go} />}
             <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
+              {current === 'yakka' && <YakkaHome settings={settings} go={go} />}
               {current === 'battle' && <YakkaBattle settings={settings} go={go} />}
               {current === 'guide' && <YakkaGuide settings={settings} go={go} />}
               {current === 'dex' && <YakkaDex settings={settings} go={go} />}

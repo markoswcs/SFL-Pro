@@ -1,11 +1,12 @@
-// Lutas, Guia e Yakkapedia. Carrega sob demanda (React.lazy): são ~200 KB de dados do Yakkamon
+// Início, Lutas, Guia e Yakkapedia. Carrega sob demanda (React.lazy): são ~200 KB de dados do Yakkamon
 // que não devem atrasar a abertura do app para quem joga Sunflower Land.
 import { useMemo, useState } from 'react';
 import data from '../data/yakkamon.json';
 import { bestTeam, CLASSES, goodSkills, MAX_LEVEL, MON, MONS, rankAgainst, resists, SKILL, statsAt, strongAgainst, typeMult, TYPES, verdict, weakAgainst, weakTo } from '../lib/yakkaBattle.js';
-import { ARCH, EXPANSIONS, GROUP, GUIDE_DATE, JOBS, MOOD, nextContest, NOT_WILD, RARITY, REACH, RECIPES, RESOURCE, SOURCES, STATION, STATUS, TOPICS, TYPE, WHEN, ZONE } from '../lib/yakkaGuide.js';
+import { ARCH, EXPANSIONS, GROUP, GUIDE_DATE, JOBS, MOOD, nextContest, NOT_WILD, RARITY, REACH, RECIPES, RESOURCE, SOURCES, STATION, STATUS, survivalEnd, TOPICS, TYPE, typeParts, WHEN, xmasToday, ZONE } from '../lib/yakkaGuide.js';
 import { findMon, plain, readIntent, search } from '../lib/yakkaSearch.js';
-import { GENESIS } from '../lib/yakkamon.js';
+import { GENESIS, YAKKA_LINKS } from '../lib/yakkamon.js';
+import { useNow } from '../lib/hooks.js';
 import { getSettings, setSettings } from '../lib/store.js';
 import { locale, useT } from '../i18n.js';
 import { Icon, Notice, Sheet } from '../ui.jsx';
@@ -14,7 +15,7 @@ const MAX_FOES = 6;
 // Quem não se captura no jogo hoje (lendários e os que só vêm em Genesis) fica fora das sugestões, a não ser que a pessoa peça.
 const SPECIAL = new Set(MONS.filter(m => !m.catch).map(m => m.id));
 // O que está montado em Lutas sobrevive à troca de aba (e é preenchido pela busca do Guia).
-const board = { foes: [], level: 20, tab: 'rival', special: false, mine: false };
+const board = { foes: [], level: 20, tab: 'rival', special: false, mine: false, q: '' };
 
 const useLang = () => {
   const t = useT();
@@ -36,9 +37,19 @@ export function Mon({ id, size = 44 }) {
     </span>
   );
 }
+// Ícones dos elementos, os mesmos do jogo (autoria e licença no comentário de cada SVG e no README).
+const TYPE_ICON = Object.fromEntries(Object.entries(import.meta.glob('../assets/types/*.svg', { eager: true, import: 'default' })).map(([path, url]) => [path.match(/(\w+)\.svg$/)[1], url]));
+function TypeIcon({ id }) {
+  return <img className="yk-el" src={TYPE_ICON[id]} alt="" style={{ '--type': TYPE[id].color }} />;
+}
 function TypeTag({ id }) {
   const { l } = useLang();
-  return <span className="tag yk-type" style={{ '--type': TYPE[id].color }}>{l(TYPE[id])}</span>;
+  return <span className="tag yk-type" style={{ '--type': TYPE[id].color }}><TypeIcon id={id} />{l(TYPE[id])}</span>;
+}
+/** Texto corrido com o ícone antes de cada elemento citado. */
+function TypeText({ children }) {
+  const { lang } = useLang();
+  return typeParts(children, lang).map((x, i) => (x.type ? <span className="yk-word" key={i}><TypeIcon id={x.type} />{x.text}</span> : x));
 }
 function Types({ ids }) {
   return ids.length ? <span className="tags">{ids.map(x => <TypeTag key={x} id={x} />)}</span> : <span className="muted">—</span>;
@@ -73,6 +84,8 @@ function Fold({ title, sub, children, open }) {
     </details>
   );
 }
+// Ids provisórios do jogo podem mudar quando os dados são refeitos: ignora os que não existem mais.
+const ownedOf = settings => (settings.yakkaOwned ?? []).filter(id => MON[id]);
 const toggleOwned = id => setSettings(s => { const own = s.yakkaOwned ?? []; return { yakkaOwned: own.includes(id) ? own.filter(x => x !== id) : [...own, id] }; });
 const setMine = (id, patch) => setSettings(s => ({ yakkaMine: { ...s.yakkaMine, [id]: { ...s.yakkaMine?.[id], ...patch } } }));
 const match = q => MONS.filter(m => { const p = plain(q.trim()); return !p || plain(m.name).includes(p) || m.id === findMon(p); });
@@ -91,7 +104,7 @@ function MineFields({ id, settings }) {
 function MySheet({ settings, onClose }) {
   const { t } = useLang();
   const [q, setQ] = useState('');
-  const owned = settings.yakkaOwned ?? [];
+  const owned = ownedOf(settings);
   const rest = match(q).filter(m => !owned.includes(m.id));
   const add = id => { toggleOwned(id); setQ(''); };
   return (
@@ -185,7 +198,7 @@ export function YakkaBattle({ settings, go }) {
   const [all, setAll] = useState(false);
   const [editing, setEditing] = useState(false);
   const { foes, level, special, mine } = board;
-  const owned = settings.yakkaOwned ?? [];
+  const owned = ownedOf(settings);
   const mineInfo = mine ? settings.yakkaMine ?? {} : undefined;
   const add = id => { if (foes.length < MAX_FOES) put({ foes: [...foes, { id, lv: level }], from: null }); setQ(''); };
   const ids = useMemo(() => MONS.map(m => m.id).filter(id => (mine ? owned.includes(id) : special || !SPECIAL.has(id))), [mine, special, owned]);
@@ -262,14 +275,14 @@ function TypeChart() {
   const groups = [['yk.strong', strongAgainst(type), 'leaf'], ['yk.weakHit', weakAgainst(type), 'ember'], ['yk.resist', resists(type), 'leaf'], ['yk.weakTo', weakTo(type), 'ember']];
   return (
     <>
-      <div className="yk-types" style={{ marginTop: 18 }}>{TYPES.map(x => <button key={x} aria-pressed={type === x} style={{ '--type': TYPE[x].color }} onClick={() => setType(x)}>{l(TYPE[x])}</button>)}</div>
+      <div className="yk-types" style={{ marginTop: 18 }}>{TYPES.map(x => <button key={x} aria-pressed={type === x} style={{ '--type': TYPE[x].color }} onClick={() => setType(x)}><TypeIcon id={x} />{l(TYPE[x])}</button>)}</div>
       <div className="yk-rel">{groups.map(([k, ids, c]) => <div className="card" key={k}><h3 className={c}>{t(k)}</h3><Types ids={ids} /></div>)}</div>
       <h3 className="sheet-sub">{t('yk.fullChart')}</h3>
       <p className="hint" style={{ margin: '0 2px 10px' }}>{t('yk.chartHint')}</p>
       <div className="yk-chart" role="region" aria-label={t('yk.fullChart')} tabIndex={0}>
         <table>
-          <thead><tr><th scope="col"><span className="sr-only">{t('yk.attacker')}</span></th>{TYPES.map(d => <th key={d} scope="col" style={{ '--type': TYPE[d].color }}><span>{l(TYPE[d])}</span></th>)}</tr></thead>
-          <tbody>{TYPES.map(a => <tr key={a}><th scope="row" style={{ '--type': TYPE[a].color }}>{l(TYPE[a])}</th>{TYPES.map(d => { const m = typeMult(a, d); return <td key={d} className={m > 1 ? 'up' : m < 1 ? 'down' : ''}>{m === 1 ? '·' : m.toLocaleString(locale(lang))}</td>; })}</tr>)}</tbody>
+          <thead><tr><th scope="col"><span className="sr-only">{t('yk.attacker')}</span></th>{TYPES.map(d => <th key={d} scope="col" style={{ '--type': TYPE[d].color }}><span>{l(TYPE[d])}</span><TypeIcon id={d} /></th>)}</tr></thead>
+          <tbody>{TYPES.map(a => <tr key={a}><th scope="row" style={{ '--type': TYPE[a].color }}><TypeIcon id={a} />{l(TYPE[a])}</th>{TYPES.map(d => { const m = typeMult(a, d); return <td key={d} className={m > 1 ? 'up' : m < 1 ? 'down' : ''}>{m === 1 ? '·' : m.toLocaleString(locale(lang))}</td>; })}</tr>)}</tbody>
         </table>
       </div>
       <p className="hint" style={{ marginTop: 10 }}>{t('yk.multNote')}</p>
@@ -283,7 +296,7 @@ function SkillRow({ s, chance }) {
   return (
     <div className="yk-skill">
       <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}><b>{l(s.n)}</b><TypeTag id={s.type} /><span className="tag">{s.kind === 'battle' ? t('yk.kind.battle') : t('yk.kind.farm')}</span><span className="muted">{l(RARITY[s.rarity] ?? RARITY.always)}{s.lv?.[1] > 1 ? ` · ${t('yk.lv')} ${s.lv[0]}–${s.lv[1]}` : ''}{s.power ? ` · ${t('yk.power')} ${s.power}` : ''}{chance ? ` · ${chance}%` : ''}</span></div>
-      <p>{l(s.d)}{s.w && <span className="muted"> ({l(s.w)})</span>}</p>
+      <p><TypeText>{l(s.d)}</TypeText>{s.w && <span className="muted"> ({s.kind === 'battle' ? <TypeText>{l(s.w)}</TypeText> : l(s.w)})</span>}</p>
     </div>
   );
 }
@@ -302,7 +315,7 @@ function CatchInfo({ m }) {
       {line('yk.c.mood', l(MOOD[c.mood]))}
       {line('yk.c.calm', c.calm && <Cost cost={[c.calm]} />)}
       {line('yk.c.gems', c.gems && `${c.gems} ${t('yk.gems')}`)}
-      {line('yk.c.hints', c.hints && l(c.hints).join(` ${t('yk.or')} `))}
+      {line('yk.c.hints', c.hints && <TypeText>{l(c.hints).join(` ${t('yk.or')} `)}</TypeText>)}
     </>
   );
 }
@@ -369,7 +382,7 @@ function Expansion({ e }) {
 }
 function Recipe({ r }) {
   const { lang, l } = useLang();
-  return <div className="yk-line"><b>{l(r.n)}</b><span><Cost cost={r.cost} /></span><small>{l(STATION[r.at])} · {span(r.secs, lang)} · {l(r.d)}</small></div>;
+  return <div className="yk-line"><b>{l(r.n)}</b><span><Cost cost={r.cost} /></span><small>{l(STATION[r.at])} · {span(r.secs, lang)} · <TypeText>{l(r.d)}</TypeText></small></div>;
 }
 function Item({ id }) {
   const { t, l } = useLang();
@@ -380,7 +393,7 @@ function Item({ id }) {
   const calms = MONS.filter(m => m.catch?.calm?.[1] === id);
   return (
     <>
-      {RESOURCE[id] && <p>{l(RESOURCE[id])}</p>}
+      {RESOURCE[id] && <p><TypeText>{l(RESOURCE[id])}</TypeText></p>}
       {made && <Recipe r={made} />}
       {used.length > 0 && <p><b>{t('yk.usedIn')}</b> {used.map(r => l(r.n)).join(', ')}.</p>}
       {eats.length > 0 && <p><b>{t('yk.feeds')}</b> {eats.map(m => m.name).join(', ')}.</p>}
@@ -391,7 +404,7 @@ function Item({ id }) {
 }
 function Job({ j }) {
   const { l } = useLang();
-  return <><p>{l(j.d)}</p>{j.skills.map(k => <div className="yk-line" key={k}><b>{l(SKILL[k].n)}</b><span>{l(SKILL[k].d)}</span>{SKILL[k].who?.length > 0 && <small>{SKILL[k].who.map(w => MON[w]?.name).filter(Boolean).join(', ')}</small>}</div>)}</>;
+  return <><p><TypeText>{l(j.d)}</TypeText></p>{j.skills.map(k => <div className="yk-line" key={k}><b>{l(SKILL[k].n)}</b><span><TypeText>{l(SKILL[k].d)}</TypeText></span>{SKILL[k].who?.length > 0 && <small>{SKILL[k].who.map(w => MON[w]?.name).filter(Boolean).join(', ')}</small>}</div>)}</>;
 }
 function Topic({ x, act }) {
   const { t, lang, l } = useLang();
@@ -401,7 +414,7 @@ function Topic({ x, act }) {
     <>
       {x.until && Date.now() > x.until && <p className="ember"><b>{t('yk.over')}</b></p>}
       {next && <p><b>{t(Date.now() >= next.start ? 'yk.contestNow' : 'yk.contestNext')}</b> {day(next.start)}: <button className="link-btn" onClick={() => act.mon(next.id)}>{MON[next.id].name}</button></p>}
-      {l(x.body).map((p, i) => <p key={i}>{p}</p>)}
+      {l(x.body).map((p, i) => <p key={i}><TypeText>{p}</TypeText></p>)}
       {x.go && <button className="btn btn-ghost btn-sm" onClick={() => act.battle(x.go === 'types' ? 'types' : 'rival')}>{t(x.go === 'types' ? 'yk.openTypes' : 'yk.openBattle')}</button>}
     </>
   );
@@ -414,7 +427,7 @@ function Results({ q, act }) {
   if (!found.length) return <p className="yk-none">{t('yk.nothing')}</p>;
   const groups = KIND_ORDER.map(k => [k, found.filter(d => d.kind === k)]).filter(([, x]) => x.length).sort((a, b) => b[1][0].score - a[1][0].score);
   const body = d => ({
-    topic: () => <Topic x={d.ref} act={act} />, status: () => <p>{l(d.ref.d)}</p>, job: () => <Job j={d.ref} />, item: () => <Item id={d.id} />, gym: () => <GymBattles gym={d.ref} onPick={act.gym} />,
+    topic: () => <Topic x={d.ref} act={act} />, status: () => <p><TypeText>{l(d.ref.d)}</TypeText></p>, job: () => <Job j={d.ref} />, item: () => <Item id={d.id} />, gym: () => <GymBattles gym={d.ref} onPick={act.gym} />,
   })[d.kind]();
   return groups.map(([k, list], gi) => {
     const max = more[k] ? 60 : gi === 0 ? 6 : 3;
@@ -442,7 +455,7 @@ function Answer({ it, act }) {
   if (it.type && it.against) {
     return (
       <div className="card yk-answer">
-        <h3>{t('yk.vsType', { n: l(TYPE[it.type]) })}</h3>
+        <h3><TypeText>{t('yk.vsType', { n: l(TYPE[it.type]) })}</TypeText></h3>
         <p className="dim">{t('yk.vsTypeUse')}</p><Types ids={weakTo(it.type)} />
         <p className="dim" style={{ marginTop: 10 }}>{t('yk.vsTypeAvoid')}</p><Types ids={strongAgainst(it.type)} />
         <div className="yk-pick" style={{ marginTop: 12 }}>{MONS.filter(m => weakTo(it.type).includes(m.auto.type) && !SPECIAL.has(m.id)).slice(0, 10).map(m => <button key={m.id} onClick={() => act.mon(m.id)}><Mon id={m.id} size={52} /><span>{m.name}</span></button>)}</div>
@@ -472,7 +485,8 @@ function Answer({ it, act }) {
 
 export function YakkaGuide({ settings, go }) {
   const { t, lang, l } = useLang();
-  const [q, setQ] = useState('');
+  const [q, setText] = useState(board.q);
+  const setQ = v => { board.q = v; setText(v); };
   const [group, setGroup] = useState('start');
   const [open, setOpen] = useState(null);
   const act = {
@@ -489,7 +503,7 @@ export function YakkaGuide({ settings, go }) {
     <div className="screen">
       <div className="section-head" style={{ marginTop: 6 }}><h2>{t('yk.guide')}</h2></div>
       <SearchBox value={q} onChange={setQ} placeholder={t('yk.guideSearch')} />
-      {!q.trim() && <div className="chip-row" style={{ marginTop: 10 }}>{examples.map(x => <button className="chip" key={x} onClick={() => setQ(x)}>{x}</button>)}</div>}
+      {!q.trim() && <div className="chip-row" style={{ marginTop: 10 }}>{examples.map(x => <button className="chip" key={x} onClick={() => setQ(x)}><TypeText>{x}</TypeText></button>)}</div>}
       {q.trim() ? <div aria-live="polite"><Answer it={it} act={act} />{answered && <Results q={answered} act={act} />}</div> : (
         <>
           <div className="section">
@@ -497,22 +511,89 @@ export function YakkaGuide({ settings, go }) {
             <div style={{ marginTop: 12 }}>
               {TOPICS.filter(x => x.group === group).map((x, i) => <Fold key={x.id} title={l(x.n)} open={group === 'start' || i === 0}><Topic x={x} act={act} /></Fold>)}
               {group === 'farm' && <Fold title={t('yk.jobs')}>{JOBS.map(j => <div key={j.id}><h4>{l(j.n)}</h4><Job j={j} /></div>)}</Fold>}
-              {group === 'battle' && <Fold title={t('yk.k.status')}>{STATUS.map(s => <div className="yk-line" key={s.id}><b>{l(s.n)}</b><span>{l(s.d)}</span></div>)}</Fold>}
+              {group === 'battle' && <Fold title={t('yk.k.status')}>{STATUS.map(s => <div className="yk-line" key={s.id}><b>{l(s.n)}</b><span><TypeText>{l(s.d)}</TypeText></span></div>)}</Fold>}
               {group === 'tables' && (
                 <>
                   <Fold title={t('yk.k.expansion')} sub="2–22">{EXPANSIONS.map(e => <Expansion key={e.n} e={e} />)}</Fold>
                   <Fold title={t('yk.k.recipe')} sub={String(RECIPES.length)}>{RECIPES.map((r, i) => <Recipe key={i} r={r} />)}</Fold>
-                  <Fold title={t('yk.k.item')}>{Object.keys(RESOURCE).map(k => <div className="yk-line" key={k}><b>{l(data.items[k])}</b><span>{l(RESOURCE[k])}</span></div>)}</Fold>
+                  <Fold title={t('yk.k.item')}>{Object.keys(RESOURCE).map(k => <div className="yk-line" key={k}><b>{l(data.items[k])}</b><span><TypeText>{l(RESOURCE[k])}</TypeText></span></div>)}</Fold>
                   <Fold title={t('yk.k.order')} sub={String(data.orders.length)}>{[...data.orders].sort((a, b) => b.coins - a.coins).map((o, i) => <div className="yk-line" key={i}><b>{l(o.n)}</b><span><Cost cost={o.ask} /></span><small>{t('yk.pays', { n: o.coins.toLocaleString(locale(lang)) })}</small></div>)}</Fold>
                   <Fold title={t('yk.k.gym')} sub={String(data.gyms.length)}>{data.gyms.map(g => <Fold key={g.id} title={`${g.group === 'farm' ? '' : `${l(ZONE[g.group])} · `}${l(g.n)}`}><GymBattles gym={g} onPick={act.gym} /></Fold>)}</Fold>
                 </>
               )}
             </div>
           </div>
-          <p className="hint" style={{ marginTop: 18 }}>{t('yk.sources', { d: new Date(GUIDE_DATE).toLocaleDateString(locale(lang), { timeZone: 'UTC' }) })} {SOURCES.map(([n, href], i) => <span key={href}>{i ? ' · ' : ''}<a href={href} target="_blank" rel="noreferrer">{n}</a></span>)}</p>
+          <p className="hint" style={{ marginTop: 18 }}>{t('yk.sources', { d: new Date(GUIDE_DATE).toLocaleDateString(locale(lang), { timeZone: 'UTC' }) })} {SOURCES.map(([n, href], i) => <span key={href}>{i ? ' · ' : ''}<a href={href} target="_blank" rel="noreferrer">{n}</a></span>)}. {t('yk.iconCredit')}</p>
         </>
       )}
       {open && <MonSheet id={open} settings={settings} onClose={() => setOpen(null)} onOpen={setOpen} onFight={act.fight} />}
+    </div>
+  );
+}
+
+/* ---------- início ---------- */
+/** O que ajuda ao abrir: perguntar, ver o que vale hoje no jogo e chegar ao próprio time. */
+export function YakkaHome({ settings, go }) {
+  const { t, l } = useLang();
+  const now = useNow(60_000);
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const owned = ownedOf(settings);
+  const ask = text => { if (text.trim()) { board.q = text; go('guide'); } };
+  const topic = id => { board.q = l(TOPICS.find(x => x.id === id).n); go('guide'); };
+  const left = ts => { const m = Math.max(1, Math.round((ts - now) / 60_000)); const h = Math.floor(m / 60); return h >= 48 ? `${Math.floor(h / 24)} d` : h ? `${h} h` : `${m} min`; };
+  const contest = nextContest(now), live = now >= contest.start, xmas = xmasToday(now);
+  return (
+    <div className="screen">
+      <div className="section-head" style={{ marginTop: 6, alignItems: 'center' }}>
+        <h1 className="yk-title">Yakkamon</h1><span className="spacer" />
+        <a className="btn btn-ghost btn-sm" href={YAKKA_LINKS.play} target="_blank" rel="noreferrer">{t('yk.play')} <Icon name="external" width="16" height="16" /></a>
+      </div>
+      <SearchBox value={q} onChange={setQ} placeholder={t('yk.guideSearch')} onEnter={() => ask(q)} />
+      <div className="chip-row" style={{ marginTop: 10 }}>{t('yk.examples').split('|').slice(0, 4).map(x => <button className="chip" key={x} onClick={() => ask(x)}><TypeText>{x}</TypeText></button>)}</div>
+
+      <div className="section">
+        <div className="section-head"><h2>{t('yk.today')}</h2></div>
+        <div className="list">
+          <button className="list-row yk-row" onClick={() => setOpen(contest.id)}>
+            <Mon id={contest.id} />
+            <span className="grow"><span className="title">{t('yk.contest', { n: MON[contest.id].name })}</span><span className="sub">{t(live ? 'yk.contestDo' : 'yk.contestSoon')}</span></span>
+            <span className="val"><strong className={live ? 'leaf' : ''}>{left(live ? contest.end : contest.start)}</strong><small>{t(live ? 'yk.toEnd' : 'yk.toStart')}</small></span>
+          </button>
+          {xmas && (
+            <button className="list-row yk-row" onClick={() => topic('xmas')}>
+              <Mon id="arok" />
+              <span className="grow"><span className="title">{t('yk.xmas')}</span><span className="sub">{t('yk.xmasDo', { a: xmas.catches, b: l(xmas.other) })}</span></span>
+              <span className="val"><strong className="leaf">{left(xmas.end)}</strong><small>{t('yk.toEnd')}</small></span>
+            </button>
+          )}
+          <button className="list-row yk-row" onClick={() => topic('survival')}>
+            <span className="yk-pic yk-pic-icon"><Icon name="trophy" width="22" height="22" /></span>
+            <span className="grow"><span className="title">{t('yk.survival')}</span><span className="sub"><TypeText>{t('yk.survivalDo')}</TypeText></span></span>
+            <span className="val"><strong className="leaf">{left(survivalEnd(now))}</strong><small>{t('yk.toEnd')}</small></span>
+          </button>
+        </div>
+      </div>
+
+      <div className="section">
+        <div className="section-head"><h2>{t('yk.myTeam')}</h2>{owned.length > 0 && <><span className="count">{owned.length}</span><span className="spacer" /><button className="link-btn" onClick={() => setEditing(true)}>{t('yk.edit')}</button></>}</div>
+        {owned.length ? (
+          <>
+            <div className="chip-row yk-mine-row">{owned.map(id => <button key={id} onClick={() => setOpen(id)}><Mon id={id} size={56} /><b>{MON[id].name}</b><small>{t('yk.lv')} {settings.yakkaMine?.[id]?.lv ?? board.level} · {settings.yakkaMine?.[id]?.cls ?? 'C'}</small></button>)}</div>
+            <button className="btn btn-sun btn-block" style={{ marginTop: 12 }} onClick={() => { Object.assign(board, { mine: true, tab: 'rival' }); go('battle'); }}>{t('yk.whoToBring')}</button>
+          </>
+        ) : (
+          <div className="card yk-empty"><p>{t('yk.teamEmpty')}</p><button className="btn btn-sun" onClick={() => setEditing(true)}>{t('yk.addMyTeam')}</button></div>
+        )}
+      </div>
+
+      <div className="section yk-links">
+        <button className="link-btn" onClick={() => go('rank')}>{t('yk.ranking')}</button>
+        {['docs', 'discord', 'x', 'deposits', 'collection'].map(k => <a key={k} href={YAKKA_LINKS[k]} target="_blank" rel="noreferrer">{t(k === 'docs' ? 'yk.docs' : `yk.link.${k}`)}</a>)}
+      </div>
+      {editing && <MySheet settings={settings} onClose={() => setEditing(false)} />}
+      {open && <MonSheet id={open} settings={settings} onClose={() => setOpen(null)} onOpen={setOpen} onFight={id => { Object.assign(board, { foes: [{ id, lv: board.level }], from: null, tab: 'rival' }); go('battle'); }} />}
     </div>
   );
 }
@@ -524,7 +605,7 @@ export function YakkaDex({ settings, go }) {
   const [type, setType] = useState(null);
   const [mine, setMine] = useState(false);
   const [open, setOpen] = useState(null);
-  const owned = settings.yakkaOwned ?? [];
+  const owned = ownedOf(settings);
   const list = match(q).filter(m => (!type || m.type === type) && (!mine || owned.includes(m.id)));
   return (
     <div className="screen">
@@ -533,7 +614,7 @@ export function YakkaDex({ settings, go }) {
       <SearchBox value={q} onChange={setQ} placeholder={t('yk.dexSearch')} />
       <div className="chip-row" style={{ marginTop: 10 }}>
         <button className="chip" aria-pressed={mine} onClick={() => setMine(!mine)}>{t('yk.mineOnly')}</button>
-        {TYPES.filter(x => MONS.some(m => m.type === x)).map(x => <button key={x} className="chip yk-type-chip" aria-pressed={type === x} style={{ '--type': TYPE[x].color }} onClick={() => setType(type === x ? null : x)}><i />{l(TYPE[x])}</button>)}
+        {TYPES.filter(x => MONS.some(m => m.type === x)).map(x => <button key={x} className="chip yk-type-chip" aria-pressed={type === x} style={{ '--type': TYPE[x].color }} onClick={() => setType(type === x ? null : x)}><TypeIcon id={x} />{l(TYPE[x])}</button>)}
       </div>
       <div className="yk-grid">
         {list.map(m => (

@@ -422,20 +422,11 @@ button.balance.main:hover, button.next:hover, button.info-card:hover { border-co
     radial-gradient(700px 500px at -10% 30%, rgba(95, 227, 196, .07), transparent 60%),
     var(--bg);
 }
-.yk-hero { padding: 20px; position: relative; overflow: hidden; background: linear-gradient(135deg, rgba(139, 92, 246, .22), transparent 60%), var(--card); }
-.yk-hero h1 { font: 700 34px/1 var(--brand); margin-top: 12px; }
-.yk-hero p { margin-top: 6px; font-size: 14px; max-width: 46ch; }
-.yk-hero-mons { display: flex; gap: 6px; }
-.yk-mon { border-radius: 14px; background: var(--bg-2); object-fit: contain; flex: none; }
-.yk-status { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 6px 12px; border-radius: 99px; background: rgba(197, 155, 255, .13); color: var(--sun); font-size: 13px; font-weight: 800; }
-.yk-status i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px rgba(197, 155, 255, .18); }
 .yk-trainer { padding: 16px; }
 .yk-trainer .kicker { font-size: 11.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .yk-trainer h3 { font: 800 19px/1.2 var(--pixel); }
 .yk-points { display: grid; text-align: right; font: 800 18px/1.1 var(--pixel); color: var(--sun); }
 .yk-points small { font: 600 11px/1 var(--body); color: var(--muted); }
-.yk-dot { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid var(--line-2); }
-.yk-dot.done { background: var(--leaf); border-color: var(--leaf); }
 a.list-row { color: inherit; }
 .yk-rank { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--bg-2); font: 800 14px/1 var(--pixel); color: var(--text-2); }
 .yk-rank.r1 { background: rgba(255, 200, 61, .18); color: #ffc83d; }
@@ -453,12 +444,21 @@ a.list-row { color: inherit; }
 .yk-pic b { display: none; grid-area: 1 / 1; font: 800 18px var(--pixel); color: var(--text-2); }
 .yk-pic img[hidden] { display: none; }
 .yk-pic img[hidden] + b { display: block; }
+/* fotinha do elemento: bolinha na cor dele com o ícone do jogo */
+.yk-el { display: inline-block; flex: none; width: 20px; height: 20px; padding: 2px; border-radius: 50%; background: var(--type); vertical-align: -5px; }
+.yk-word { white-space: nowrap; }
+.yk-word .yk-el { width: 18px; height: 18px; padding: 1.5px; margin-right: 4px; vertical-align: -4px; }
+.tag.yk-type { display: inline-flex; align-items: center; gap: 5px; padding-left: 4px; }
 .tag.yk-type { background: color-mix(in srgb, var(--type) 24%, transparent); color: color-mix(in srgb, var(--type) 45%, #fff); }
-.yk-doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-.yk-doors button { display: grid; gap: 4px; text-align: left; align-content: start; }
-.yk-doors svg { width: 24px; height: 24px; color: var(--sun); margin-bottom: 4px; }
-.yk-doors b { font: 800 16px/1.2 var(--pixel); }
-.yk-doors small { font-size: 13px; color: var(--text-2); }
+.yk-title { font: 700 30px/1 var(--brand); }
+.yk-pic-icon { width: 44px; height: 44px; --type: var(--sun); color: var(--sun); }
+.yk-mine-row { gap: 14px; }
+.yk-mine-row button { flex: none; display: grid; justify-items: center; gap: 3px; min-width: 64px; font-size: 13px; }
+.yk-mine-row b { margin-top: 4px; }
+.yk-mine-row small { font-size: 12.5px; color: var(--text-2); }
+.yk-empty { display: grid; gap: 14px; justify-items: start; }
+.yk-links { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
+.yk-links a, .yk-links button { display: inline-flex; align-items: center; min-height: 40px; font-size: 14px; font-weight: 700; color: var(--text-2); }
 .yk-level { height: 36px; min-width: 58px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg-2); font-weight: 800; }
 .yk-chip-level { padding-right: 4px; }
 .yk-chip-level .yk-level { height: 28px; border-radius: 99px; }
@@ -492,7 +492,7 @@ a.list-row { color: inherit; }
 .yk-battle li small { display: block; }
 .yk-battle small { font-size: 12.5px; color: var(--text-2); }
 .yk-types { display: flex; flex-wrap: wrap; gap: 8px; }
-.yk-types button { height: 38px; padding: 0 14px; border-radius: 99px; font-size: 14px; font-weight: 800; background: color-mix(in srgb, var(--type) 20%, var(--card)); color: color-mix(in srgb, var(--type) 40%, #fff); border: 2px solid transparent; }
+.yk-types button { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px 0 9px; border-radius: 99px; font-size: 14px; font-weight: 800; background: color-mix(in srgb, var(--type) 20%, var(--card)); color: color-mix(in srgb, var(--type) 40%, #fff); border: 2px solid transparent; }
 .yk-types button[aria-pressed='true'] { border-color: var(--type); }
 .yk-rel { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
 .yk-rel h3 { font: 800 14px/1.3 var(--pixel); }
@@ -500,9 +500,11 @@ a.list-row { color: inherit; }
 .yk-chart { overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); background: var(--card); }
 .yk-chart table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
 .yk-chart th { font-weight: 800; color: color-mix(in srgb, var(--type, #fff) 45%, #fff); }
-.yk-chart thead th { height: 78px; min-width: 34px; vertical-align: bottom; padding-bottom: 8px; }
+.yk-chart thead th { height: 104px; min-width: 34px; vertical-align: bottom; padding-bottom: 8px; }
 .yk-chart thead th span:not(.sr-only) { writing-mode: vertical-rl; rotate: 180deg; }
-.yk-chart tbody th { position: sticky; left: 0; text-align: left; padding: 0 10px; background: var(--card); }
+.yk-chart thead .yk-el { display: block; margin: 6px auto 0; }
+.yk-chart tbody .yk-el { margin-right: 6px; }
+.yk-chart tbody th { position: sticky; left: 0; text-align: left; padding: 0 10px; white-space: nowrap; background: var(--card); }
 .yk-chart td { height: 32px; text-align: center; color: var(--muted); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
 .yk-chart td.up { background: rgba(95, 227, 196, .2); color: var(--leaf); font-weight: 800; }
 .yk-chart td.down { background: rgba(255, 107, 74, .16); color: #ff9d86; font-weight: 800; }
@@ -543,7 +545,6 @@ a.list-row { color: inherit; }
 .yk-open .tags { margin-top: 0; }
 .yk-own { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); }
 .yk-own[aria-pressed='true'] { color: var(--leaf); }
-.yk-type-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--type); }
 
 /* ---------- preços e compras ---------- */
 .tax-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }

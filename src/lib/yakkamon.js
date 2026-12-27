@@ -25,16 +25,3 @@ export const GENESIS = [
   { name: 'Malandrix', ids: '#2750–6750', supply: 4000, rarity: 'rare', type: 'Psychic', img: `${IMG}git-blob-81b67afd7967ec8c717b82e4b118e1d97ad7c5ec%2Fmalandrix.png?alt=media`, ability: { pt: 'Trabalhador normal (sem habilidade por enquanto)', en: 'Regular worker (no ability yet)' } },
   { name: 'Brazito', ids: '#6750–22000', supply: 14422, rarity: 'uncommon', type: 'Fire', img: `${IMG}git-blob-5ca7165686b6fe654ed2b5caef21e6e5a8da39d5%2Fbrazito.png?alt=media`, ability: { pt: 'Trabalhador normal (sem habilidade por enquanto)', en: 'Regular worker (no ability yet)' } },
 ];
-
-/** Cronograma oficial (docs: Important Dates). `at` só quando a data é fixa. */
-export const YAKKA_DATES = [
-  { key: 'deposits', at: Date.parse('2026-08-10T00:00:00Z') },
-  { key: 'mint', at: Date.parse('2026-09-14T00:00:00Z') },
-  { key: 'reveal', at: Date.parse('2026-10-14T00:00:00Z') },
-  { key: 'leaderboard', at: Date.parse('2026-11-27T00:00:00Z') },
-  { key: 'early', at: Date.parse('2026-11-30T00:00:00Z') },
-  { key: 'airdrop', at: Date.parse('2026-12-02T00:00:00Z') },
-  { key: 'wave2', at: Date.parse('2026-12-21T00:00:00Z') },
-  { key: 'wave34' },
-  { key: 'chapter0' },
-];
